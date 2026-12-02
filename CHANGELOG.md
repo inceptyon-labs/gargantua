@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-12-02
+
+### Fixed
+
+- **Cargo target folders past the search limit.** Scans now find Rust `target` build folders that previously fell beyond the search limit and were missed.
+- **Scrollable Agent Run results.** Long result lists in Agent Run now scroll instead of being cut off.
+- **Full scan results for Claude.** Scans run through the MCP server now return the complete result set to Claude rather than a truncated one.
+
 ## [0.5.1] - 2026-11-24
 
 ### Added
