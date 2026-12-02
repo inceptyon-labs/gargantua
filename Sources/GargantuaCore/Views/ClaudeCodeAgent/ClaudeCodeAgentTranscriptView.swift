@@ -22,40 +22,30 @@ struct ClaudeCodeAgentTranscriptView: View {
             maxTurnsRecoveryCard
             rawTranscriptDisclosure
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    @ViewBuilder
+    /// Laid out inline: the page's scroll view does the scrolling. A nested
+    /// vertical scroll view here would capture the wheel and trap the page.
     private var parsedActivityCard: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: GargantuaSpacing.space2) {
-                    if controller.streamEvents.isEmpty {
-                        transcriptEmptyState
-                    } else {
-                        ForEach(Array(controller.streamEvents.enumerated()), id: \.offset) { index, event in
-                            ParsedActivityRow(event: event, isCurrent: isLatestActiveEvent(index))
-                                .id(index)
-                        }
-                    }
-                }
-                .padding(GargantuaSpacing.space3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: .infinity)
-            .background(GargantuaColors.surface1)
-            .overlay(
-                RoundedRectangle(cornerRadius: GargantuaRadius.medium)
-                    .stroke(GargantuaColors.border, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: GargantuaRadius.medium))
-            .onChange(of: controller.streamEvents.count) { _, count in
-                guard count > 0 else { return }
-                withAnimation(.easeOut(duration: 0.15)) {
-                    proxy.scrollTo(count - 1, anchor: .bottom)
+        LazyVStack(alignment: .leading, spacing: GargantuaSpacing.space2) {
+            if controller.streamEvents.isEmpty {
+                transcriptEmptyState
+            } else {
+                ForEach(Array(controller.streamEvents.enumerated()), id: \.offset) { index, event in
+                    ParsedActivityRow(event: event, isCurrent: isLatestActiveEvent(index))
+                        .id(index)
                 }
             }
         }
+        .padding(GargantuaSpacing.space3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GargantuaColors.surface1)
+        .overlay(
+            RoundedRectangle(cornerRadius: GargantuaRadius.medium)
+                .stroke(GargantuaColors.border, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: GargantuaRadius.medium))
     }
 
     /// Highlight the most recent in-flight event (latest tool_use that hasn't

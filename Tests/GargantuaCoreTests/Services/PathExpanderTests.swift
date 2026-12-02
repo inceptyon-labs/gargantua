@@ -259,6 +259,62 @@ struct PathExpanderTests {
         #expect(result.capReason == "depth")
     }
 
+    @Test("One large project doesn't use up the search before the others are reached")
+    func largeProjectDoesNotStarveOthers() throws {
+        let fixture = try Self.makeFixture()
+        // Any two of these fill the budget, so listing order can't decide the result.
+        // Two roots, because the budget covers both.
+        for project in ["one/a", "one/b", "two/c", "two/d"] {
+            try fixture.makeDir("\(project)/target")
+            for i in 0 ..< 60 {
+                try fixture.makeFile("\(project)/src/deep/file\(i)")
+            }
+        }
+
+        let limits = PathExpander.Limits(maxDepth: 8, maxEntries: 100, timeBudget: 30)
+        let roots = ["one", "two"].map { fixture.root.appendingPathComponent($0) }
+        let result = PathExpander(limits: limits).expand(pattern: "**/target", roots: roots)
+
+        #expect(result.paths == ["one/a", "one/b", "two/c", "two/d"].map {
+            fixture.root.appendingPathComponent("\($0)/target").path
+        })
+        #expect(result.capReason == "entries")
+    }
+
+    @Test("A matched directory isn't searched for more matches")
+    func matchedDirectoryIsNotSearched() throws {
+        let fixture = try Self.makeFixture()
+        for i in 0 ..< 60 {
+            try fixture.makeFile("app/target/debug/file\(i)")
+        }
+        try fixture.makeDir("app/target/debug/target")
+
+        let limits = PathExpander.Limits(maxDepth: 8, maxEntries: 20, timeBudget: 30)
+        let result = PathExpander(limits: limits).expand(pattern: "**/target", roots: [fixture.root])
+
+        #expect(result.paths == [fixture.root.appendingPathComponent("app/target").path])
+        #expect(result.hitCap == false)
+    }
+
+    @Test("Running out of entries replaces an earlier depth reason")
+    func entriesReasonReplacesDepth() throws {
+        let fixture = try Self.makeFixture()
+        // Each directory reaches the depth cap; together they exceed the entry cap.
+        for dir in 0 ..< 5 {
+            try fixture.makeDir("dir\(dir)/child")
+            for i in 0 ..< 30 {
+                try fixture.makeFile("dir\(dir)/file\(i)")
+            }
+        }
+
+        let limits = PathExpander.Limits(maxDepth: 2, maxEntries: 100, timeBudget: 30)
+        let expander = PathExpander(limits: limits)
+        let result = expander.expand(pattern: "*/*/missing", roots: [fixture.root])
+
+        #expect(result.hitCap == true)
+        #expect(result.capReason == "entries")
+    }
+
     @Test("Recursive descent prunes well-known dependency dirs to preserve entries budget")
     func recursivePruneSkipsDependencyDirs() throws {
         let fixture = try Self.makeFixture()

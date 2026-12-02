@@ -127,11 +127,18 @@ private struct AgentReasoningCard: View {
                     .tracking(0.8)
                     .foregroundStyle(GargantuaColors.ink3)
 
-                Text(text)
-                    .font(GargantuaFonts.body)
-                    .foregroundStyle(GargantuaColors.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                // Hugs short text and scrolls long text, so a full report
+                // can't push the confirm buttons out of the window.
+                ScrollView {
+                    Text(text)
+                        .font(GargantuaFonts.body)
+                        .foregroundStyle(GargantuaColors.ink)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 160)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(GargantuaSpacing.space4)

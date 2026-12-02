@@ -27,11 +27,21 @@ public struct MCPToolDescriptor: Codable, Sendable {
     public let name: MCPToolName
     public let description: String
     public let inputSchema: MCPJSONSchema
+    /// Largest result, in characters, that Claude Code should keep inline. It
+    /// saves anything over 50,000 to a file by default, and Agent Run has no
+    /// tool that can open one. Claude Code allows up to 500,000.
+    public let maxResultSizeChars: Int?
 
-    public init(name: MCPToolName, description: String, inputSchema: MCPJSONSchema) {
+    public init(
+        name: MCPToolName,
+        description: String,
+        inputSchema: MCPJSONSchema,
+        maxResultSizeChars: Int? = nil
+    ) {
         self.name = name
         self.description = description
         self.inputSchema = inputSchema
+        self.maxResultSizeChars = maxResultSizeChars
     }
 }
 
@@ -193,7 +203,8 @@ public enum MCPPhase2Tools {
                 ),
             ],
             required: ["dry_run"]
-        )
+        ),
+        maxResultSizeChars: 200_000
     )
 
     // MARK: analyze

@@ -63,6 +63,22 @@ struct MCPRequestDispatcherToolsTests {
         #expect(inputSchema["type"] == .string("object"))
     }
 
+    @Test("tools/list raises Claude Code's result limit for scan only")
+    func toolsListRaisesScanResultLimit() throws {
+        let response = makeDispatcher().dispatch(request(method: "tools/list"))
+        let result = try #require(response?.result)
+        guard case .object(let root) = result, case .array(let tools) = root["tools"] else {
+            Issue.record("missing tools array")
+            return
+        }
+        for case .object(let entry) in tools {
+            let limit: MCPJSONAny? = entry["name"] == .string("scan")
+                ? .object(["anthropic/maxResultSizeChars": .int(200_000)])
+                : nil
+            #expect(entry["_meta"] == limit)
+        }
+    }
+
     @Test("tools/list preserves scan.dry_run const=true")
     func toolsListPreservesScanDryRunConstant() throws {
         let dispatcher = makeDispatcher()

@@ -119,4 +119,23 @@ struct MCPScanToolHandlerWireCapsTests {
         #expect(smallSummary.contains("Scan found 1 items"))
         #expect(!smallSummary.contains("returning the top"))
     }
+
+    @Test("A full-size scan result fits the limit declared to Claude Code")
+    func fullSizeResultFitsDeclaredLimit() throws {
+        let results = (0 ..< MCPScanToolHandler.maxItemsInWireOutput).map { idx in
+            makeResult(
+                id: "item-\(idx)",
+                size: 1_000,
+                safety: .review,
+                path: "/Users/someone/" + String(repeating: "nested-folder/", count: 25) + "\(idx)",
+                explanation: String(repeating: "x", count: 1_000)
+            )
+        }
+        let data = try JSONEncoder().encode(MCPScanToolHandler.makeOutput(from: results))
+        let chars = try #require(String(data: data, encoding: .utf8)).count
+
+        // Over Claude Code's 50,000 default, so the declared limit is what keeps it inline.
+        #expect(chars > 50_000)
+        #expect(chars < (try #require(MCPPhase2Tools.scan.maxResultSizeChars)))
+    }
 }

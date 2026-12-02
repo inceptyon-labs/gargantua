@@ -82,6 +82,21 @@ public enum RulePatternEcosystem {
             return nil
         }
     }
+
+    /// Whether a path matched by `pattern` really is that ecosystem's output.
+    ///
+    /// Only `target` needs checking: Xcode, Maven and ordinary folders use that
+    /// name too. Cargo keeps `.rustc_info.json` at the top of its target
+    /// directories, including shared ones (`CARGO_TARGET_DIR`) that have no
+    /// `Cargo.toml` beside them.
+    static func isArtifact(atPath path: String, for pattern: String) -> Bool {
+        guard required(for: pattern) == .rust else { return true }
+        let project = (path as NSString).deletingLastPathComponent
+        return [
+            (path as NSString).appendingPathComponent(".rustc_info.json"),
+            (project as NSString).appendingPathComponent("Cargo.toml"),
+        ].contains(where: FileManager.default.fileExists(atPath:))
+    }
 }
 
 /// Detects which ecosystems are represented in the current scan roots.

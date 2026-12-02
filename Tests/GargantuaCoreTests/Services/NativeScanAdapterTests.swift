@@ -390,7 +390,7 @@ struct NativeScanAdapterTests {
     // MARK: - Progress and factory wiring
 
     @MainActor
-    @Test("Path expansion cap warnings are recorded when partial results exist")
+    @Test("A search that hits its limit is reported")
     func capWarningsPropagateThroughProgress() async throws {
         let fixture = try Self.makeFixture()
         try fixture.makeFile("project-a/node_modules/dep/index.js")
@@ -418,29 +418,31 @@ struct NativeScanAdapterTests {
         _ = try await adapter.scan(progress: progress)
 
         #expect(progress.errors.contains {
-            $0.contains("Stopped scanning Node Modules: entries reached")
+            $0.contains("Search limit reached for Node Modules")
         })
     }
 
     @MainActor
-    @Test("Path expansion cap warnings are suppressed when no partial results exist")
-    func capWarningsSuppressedWhenNoMatches() async throws {
+    @Test("Rules that hit the search limit share one warning, even with no matches")
+    func capWarningsAreCombinedAndIncludeEmptyResults() async throws {
         let fixture = try Self.makeFixture()
-        // No node_modules anywhere — the walker will hit its cap and find nothing.
+        // No matches anywhere — both walks hit the cap and find nothing.
         try fixture.makeFile("project-a/package.json")
-        let rule = Self.rule(
-            id: "node_modules",
-            name: "Node Modules",
-            paths: ["**/node_modules"],
-            safety: .review,
-            category: "dev_artifacts"
-        )
+        let rules = ["**/node_modules", "**/coverage"].map { pattern in
+            Self.rule(
+                id: pattern,
+                name: pattern,
+                paths: [pattern],
+                safety: .review,
+                category: "dev_artifacts"
+            )
+        }
         let progress = ScanProgress()
         let expander = PathExpander(
             limits: PathExpander.Limits(maxDepth: 8, maxEntries: 1, timeBudget: 30)
         )
         let adapter = NativeScanAdapter(
-            rules: [rule],
+            rules: rules,
             profile: .devPurge,
             scanRoots: [fixture.root],
             expander: expander
@@ -448,11 +450,9 @@ struct NativeScanAdapterTests {
 
         _ = try await adapter.scan(progress: progress)
 
-        // The cap fires (only 1 entry allowed before stopping) but produces no results,
-        // so nothing should be reported to the user — it's not actionable.
-        #expect(!progress.errors.contains {
-            $0.contains("Stopped scanning Node Modules")
-        })
+        #expect(progress.errors == [
+            "Search limit reached for 2 rules. Items in deeply nested folders may be missing.",
+        ])
     }
 
     @Test("loadDefaults honors scanRoots override")
@@ -467,6 +467,35 @@ struct NativeScanAdapterTests {
     }
 
     // MARK: - Ecosystem applicability
+
+    @Test("Only Cargo's target folders are listed, even inside another folder named target")
+    func cargoTargetNeedsCargoMarker() async throws {
+        let fixture = try Self.makeFixture()
+        try fixture.makeFile("app/Cargo.toml")
+        try fixture.makeFile("app/target/debug/app")
+        try fixture.makeFile("shared/target/.rustc_info.json")
+        try fixture.makeFile("java/target/app.jar")
+        // A project folder that happens to be called "target".
+        try fixture.makeFile("target/nested/Cargo.toml")
+        try fixture.makeFile("target/nested/target/debug/nested")
+        let rule = Self.rule(
+            id: "rust_cargo_target",
+            name: "Cargo Target Directories",
+            paths: ["**/target"],
+            safety: .review,
+            category: "dev_artifacts"
+        )
+
+        let results = try await NativeScanAdapter(
+            rules: [rule],
+            profile: .devPurge,
+            scanRoots: [fixture.root]
+        ).scan()
+
+        #expect(Set(results.map(\.path)) == Set(["app/target", "shared/target", "target/nested/target"].map {
+            fixture.root.appendingPathComponent($0).path
+        }))
+    }
 
     @MainActor
     @Test("Glob rules whose ecosystem isn't represented are skipped without warning")

@@ -48,8 +48,14 @@ public struct PathExpander: Sendable {
     /// - Parameters:
     ///   - pattern: A path pattern from a `ScanRule.paths` entry (may contain `~`, `*`, `**`).
     ///   - roots: Directories to walk when `pattern` has no concrete prefix (e.g. `**/node_modules`).
+    ///   - accepting: Final check on each glob match. A rejected directory is still
+    ///     searched, because a real match can be inside it.
     /// - Returns: Matched paths plus cap telemetry.
-    public func expand(pattern: String, roots: [URL]) -> ExpansionResult {
+    public func expand(
+        pattern: String,
+        roots: [URL],
+        accepting: @escaping (String) -> Bool = { _ in true }
+    ) -> ExpansionResult {
         let expandedPattern = (pattern as NSString).expandingTildeInPath
         let isAbsolute = expandedPattern.hasPrefix("/")
         let components = expandedPattern
@@ -79,17 +85,28 @@ public struct PathExpander: Sendable {
             prefixPaths = FileManager.default.fileExists(atPath: prefix) ? [prefix] : []
         }
 
-        let state = WalkState(limits: limits)
+        let state = WalkState(limits: limits, accepts: accepting)
         var results: Set<String> = []
-        for prefix in prefixPaths {
-            if state.shouldStop { break }
-            walk(
-                atPath: prefix,
+        if globComponents.first == "**" {
+            // One walk over every root, so the first root can't use up the budget.
+            walkRecursive(
+                paths: prefixPaths,
                 remaining: globComponents,
                 depth: 0,
                 results: &results,
                 state: state
             )
+        } else {
+            for prefix in prefixPaths {
+                if state.shouldStop { break }
+                walk(
+                    atPath: prefix,
+                    remaining: globComponents,
+                    depth: 0,
+                    results: &results,
+                    state: state
+                )
+            }
         }
 
         if state.hitCap {
@@ -118,7 +135,7 @@ public struct PathExpander: Sendable {
         if state.shouldStop { return }
 
         if remaining.isEmpty {
-            results.insert(path)
+            if state.accepts(path) { results.insert(path) }
             return
         }
 
@@ -131,7 +148,7 @@ public struct PathExpander: Sendable {
         let rest = Array(remaining.dropFirst())
 
         if segment == "**" {
-            walkRecursive(path: path, remaining: remaining, rest: rest, depth: depth, results: &results, state: state)
+            walkRecursive(paths: [path], remaining: remaining, depth: depth, results: &results, state: state)
         } else if segment.contains("*") {
             walkWildcard(path: path, segment: segment, rest: rest, depth: depth, results: &results, state: state)
         } else {
@@ -139,44 +156,74 @@ public struct PathExpander: Sendable {
         }
     }
 
-    // swiftlint:disable:next function_parameter_count
+    /// Expands a leading `**`, one directory level at a time across all of `paths`.
+    ///
+    /// Level order matters because the entries budget is shared. Going depth-first,
+    /// a few projects with large build trees used all of it, and projects listed
+    /// after them were never searched. Here every project's shallow levels are
+    /// searched before any project's deep ones.
     private func walkRecursive(
-        path: String,
+        paths: [String],
         remaining: [String],
-        rest: [String],
         depth: Int,
         results: inout Set<String>,
         state: WalkState
     ) {
-        // Match zero directories: proceed with the remaining segments here.
-        walk(atPath: path, remaining: rest, depth: depth, results: &results, state: state)
-        // Match one or more directories: descend, keep `**` in remaining.
-        for child in enumerateChildren(
-            atPath: path,
-            includeHidden: Self.requiresHiddenEnumeration(remaining),
-            state: state
-        ) {
+        let rest = Array(remaining.dropFirst())
+        let includeHidden = Self.requiresHiddenEnumeration(remaining)
+        var level = paths
+        var depth = depth
+
+        while !level.isEmpty {
             if state.shouldStop { return }
-            // A regular file is never a productive descent target: it has no
-            // children to recurse through, and can only itself match when the
-            // pattern ends at `**` (`rest` empty) — which the match-zero branch
-            // above already covers. Skipping files when segments remain avoids a
-            // failed `contentsOfDirectory` syscall per file and stops `**` from
-            // burning its entries cap descending into leaves.
-            if !rest.isEmpty, !child.isDirectory {
-                continue
+            if depth >= limits.maxDepth {
+                state.recordCap(reason: "depth", abort: false)
+                return
             }
-            // Don't descend into well-known dependency / artifact dirs unless the
-            // pattern itself names that dir. For a pattern like `**/.next/cache`,
-            // walking into every `node_modules` tree burns through the entries
-            // cap and never reaches sibling projects with shallower matches. For
-            // a pattern like `**/node_modules/.vite`, the dir IS named in the
-            // pattern, so we keep descending.
-            if Self.shouldSkipRecursiveDescent(into: child.name, pattern: remaining) {
-                continue
+
+            // Match zero directories: try the remaining segments at each path. This
+            // covers the whole level before any listing below can use up the budget.
+            for path in level {
+                walk(atPath: path, remaining: rest, depth: depth, results: &results, state: state)
             }
-            walk(atPath: child.path, remaining: remaining, depth: depth + 1, results: &results, state: state)
+
+            // Match one or more directories: queue children, keep `**` in remaining.
+            var next: [String] = []
+            for path in level {
+                if state.shouldStop { return }
+                for child in enumerateChildren(atPath: path, includeHidden: includeHidden, state: state)
+                    where Self.shouldDescend(into: child, remaining: remaining, rest: rest, state: state) {
+                    next.append(child.path)
+                }
+            }
+            level = next
+            depth += 1
         }
+    }
+
+    private static func shouldDescend(
+        into child: ChildEntry,
+        remaining: [String],
+        rest: [String],
+        state: WalkState
+    ) -> Bool {
+        // A regular file is never a productive descent target: it has no
+        // children to recurse through, and can only itself match when the
+        // pattern ends at `**` (`rest` empty), which needs it queued. Skipping
+        // files when segments remain avoids a failed `contentsOfDirectory`
+        // syscall per file and stops `**` from burning its entries cap
+        // descending into leaves.
+        if !rest.isEmpty, !child.isDirectory { return false }
+        // Already a match for a pattern like `**/target`. Its contents are part
+        // of that result, and a build directory can hold over 100k entries.
+        if rest.count == 1, child.name == rest[0], state.accepts(child.path) { return false }
+        // Don't descend into well-known dependency / artifact dirs unless the
+        // pattern itself names that dir. For a pattern like `**/.next/cache`,
+        // walking into every `node_modules` tree burns through the entries
+        // cap and never reaches sibling projects with shallower matches. For
+        // a pattern like `**/node_modules/.vite`, the dir IS named in the
+        // pattern, so we keep descending.
+        return !shouldSkipRecursiveDescent(into: child.name, pattern: remaining)
     }
 
     /// Dependency / artifact directories that should never be descended into during
@@ -375,14 +422,16 @@ public struct PathExpander: Sendable {
 /// shallower matches in sibling subtrees.
 private final class WalkState {
     let limits: PathExpander.Limits
+    let accepts: (String) -> Bool
     let start: Date = Date()
     var entries: Int = 0
     private(set) var hitCap: Bool = false
     private(set) var capReason: String?
     private(set) var aborted: Bool = false
 
-    init(limits: PathExpander.Limits) {
+    init(limits: PathExpander.Limits, accepts: @escaping (String) -> Bool) {
         self.limits = limits
+        self.accepts = accepts
     }
 
     /// True only when a global resource cap (entries / time) has been exhausted.
@@ -409,12 +458,14 @@ private final class WalkState {
     }
 
     /// Record that the walk truncated some result. Pass `abort: true` for budgets
-    /// (entries / time) that should stop visiting any further paths.
+    /// (entries / time) that should stop visiting any further paths. Those replace
+    /// an earlier "depth" reason: callers ignore "depth", so keeping it would hide
+    /// that the whole walk stopped early.
     func recordCap(reason: String, abort: Bool) {
-        if !hitCap {
-            hitCap = true
+        if !hitCap || abort {
             capReason = reason
         }
+        hitCap = true
         if abort {
             aborted = true
         }

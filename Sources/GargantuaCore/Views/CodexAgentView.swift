@@ -9,6 +9,7 @@ public struct CodexAgentView: View {
     @StateObject private var controller: CodexAgentRunController
     @State private var selectedTemplate: CodexAgentPromptTemplate = .investigateSpace
     @State private var userContext = ""
+    private static let resultsAnchor = "agent-run-results"
 
     @MainActor
     public init(controller: CodexAgentRunController? = nil) {
@@ -19,12 +20,22 @@ public struct CodexAgentView: View {
         VStack(spacing: 0) {
             header
 
-            VStack(alignment: .leading, spacing: GargantuaSpacing.space5) {
-                promptSection
-                resultSection
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: GargantuaSpacing.space5) {
+                        promptSection
+                        resultSection
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .id(Self.resultsAnchor)
+                    }
+                    .padding(GargantuaSpacing.space5)
+                }
+                .onChange(of: controller.status) { _, _ in
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        proxy.scrollTo(Self.resultsAnchor, anchor: .top)
+                    }
+                }
             }
-            .padding(GargantuaSpacing.space5)
         }
         .background(GargantuaColors.void_)
     }
@@ -169,18 +180,17 @@ public struct CodexAgentView: View {
                     controller.restart()
                 }
             }
-            ScrollView {
-                Text(controller.output)
-                    .font(GargantuaFonts.body)
-                    .foregroundStyle(GargantuaColors.ink)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(GargantuaSpacing.space4)
-            }
-            .background(GargantuaColors.surface2)
-            .clipShape(RoundedRectangle(cornerRadius: GargantuaRadius.medium))
+            Text(controller.output)
+                .font(GargantuaFonts.body)
+                .foregroundStyle(GargantuaColors.ink)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(GargantuaSpacing.space4)
+                .background(GargantuaColors.surface2)
+                .clipShape(RoundedRectangle(cornerRadius: GargantuaRadius.medium))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func noticeCard(icon: String, tone: Color, message: String) -> some View {

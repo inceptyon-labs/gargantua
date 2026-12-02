@@ -9,6 +9,7 @@ public struct ClaudeCodeAgentView: View {
     @State private var didCopyPrompt = false
     @State private var helpSheetPresented = false
     private let configurationStore: ClaudeCodeAgentConfigurationStore
+    private static let resultsAnchor = "agent-run-results"
 
     @MainActor
     public init(
@@ -27,26 +28,27 @@ public struct ClaudeCodeAgentView: View {
                 .fill(GargantuaColors.border)
                 .frame(height: 1)
 
-            VStack(alignment: .leading, spacing: GargantuaSpacing.space5) {
-                promptSection
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                VStack(alignment: .leading, spacing: GargantuaSpacing.space4) {
-                    ClaudeCodeAgentApprovalGateSection(
-                        gates: controller.approvalGates,
-                        onApprove: { gate in controller.approve(gate) },
-                        onDeny: { gate in controller.deny(gate) }
-                    )
-
-                    ClaudeCodeAgentTranscriptView(
-                        controller: controller,
-                        rawTranscriptExpanded: $rawTranscriptExpanded,
-                        onRerunWithMoreTurns: rerunWithMoreTurns
-                    )
+            // The whole page scrolls. The prompt panel alone can fill a short
+            // window, so results must not depend on leftover height.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    pageContent
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .onChange(of: controller.status.isRunning) { _, isRunning in
+                    guard isRunning else { return }
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        proxy.scrollTo(Self.resultsAnchor, anchor: .top)
+                    }
+                }
+                .onChange(of: controller.terminalResult) { _, result in
+                    // Leave pending cleanup reviews in place; they sit above the activity.
+                    guard result != nil, controller.approvalGates.isEmpty,
+                          !controller.streamEvents.isEmpty else { return }
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        proxy.scrollTo(controller.streamEvents.count - 1, anchor: .top)
+                    }
+                }
             }
-            .padding(GargantuaSpacing.space5)
         }
         .background(GargantuaColors.void_)
         .sheet(isPresented: $helpSheetPresented) {
@@ -75,6 +77,30 @@ public struct ClaudeCodeAgentView: View {
             }
         }
         .destructiveActionGate(reason: $controller.blockedReason)
+    }
+
+    private var pageContent: some View {
+        VStack(alignment: .leading, spacing: GargantuaSpacing.space5) {
+            promptSection
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: GargantuaSpacing.space4) {
+                ClaudeCodeAgentApprovalGateSection(
+                    gates: controller.approvalGates,
+                    onApprove: { gate in controller.approve(gate) },
+                    onDeny: { gate in controller.deny(gate) }
+                )
+
+                ClaudeCodeAgentTranscriptView(
+                    controller: controller,
+                    rawTranscriptExpanded: $rawTranscriptExpanded,
+                    onRerunWithMoreTurns: rerunWithMoreTurns
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .id(Self.resultsAnchor)
+        }
+        .padding(GargantuaSpacing.space5)
     }
 
     private var header: some View {

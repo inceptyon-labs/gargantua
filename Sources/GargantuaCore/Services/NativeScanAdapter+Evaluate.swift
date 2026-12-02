@@ -3,7 +3,8 @@ import Foundation
 extension NativeScanAdapter {
     struct RuleEvaluation: Sendable {
         var results: [ScanResult]
-        var warnings: [String]
+        /// The entries or time budget ran out, so deeper matches may be missing.
+        var searchCutShort: Bool
     }
 
     /// Per-scan evaluation context. Threaded through `evaluate` so it can be
@@ -69,7 +70,7 @@ extension NativeScanAdapter {
 
         let fileManager = FileManager.default
         var out: [ScanResult] = []
-        var warnings: [String] = []
+        var searchCutShort = false
         var counter = 0
 
         for pattern in rule.paths {
@@ -86,16 +87,17 @@ extension NativeScanAdapter {
                     continue
                 }
 
-                let expansion = context.expander.expand(pattern: pattern, roots: context.scanRoots)
+                let expansion = context.expander.expand(pattern: pattern, roots: context.scanRoots) {
+                    RulePatternEcosystem.isArtifact(atPath: $0, for: pattern)
+                }
                 resolvedPaths = expansion.paths
-                // Only warn for global resource caps (entries / time). Depth cap is
+                // Only report global resource caps (entries / time). Depth cap is
                 // branch-local after pruning — it just means some unrelated sub-tree
-                // bottomed out; the user isn't missing actionable matches.
-                if expansion.hitCap, !resolvedPaths.isEmpty,
-                   let reason = expansion.capReason, reason != "depth" {
-                    warnings.append(
-                        "Stopped scanning \(rule.name): \(reason) reached. \(resolvedPaths.count) partial results."
-                    )
+                // bottomed out; the user isn't missing actionable matches. A search
+                // that found nothing counts too: that's when a match is most likely
+                // to have been missed.
+                if expansion.hitCap, expansion.capReason != "depth" {
+                    searchCutShort = true
                 }
             } else {
                 let expanded = expandTilde(pattern)
@@ -144,7 +146,7 @@ extension NativeScanAdapter {
         }
 
         tagOwners(of: &out, rule: rule, blockedByApp: blockedByApp)
-        return RuleEvaluation(results: out, warnings: warnings)
+        return RuleEvaluation(results: out, searchCutShort: searchCutShort)
     }
 
     /// Stamp the rule's running-owner lock and owner list onto its results.

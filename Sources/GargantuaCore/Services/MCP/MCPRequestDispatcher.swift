@@ -416,11 +416,19 @@ private struct ToolListEntry: Encodable {
     let name: String
     let description: String
     let inputSchema: MCPJSONSchema
+    /// Client-specific hints, left out when there are none.
+    let meta: [String: Int]?
+
+    private enum CodingKeys: String, CodingKey {
+        case name, description, inputSchema
+        case meta = "_meta"
+    }
 
     init(_ descriptor: MCPToolDescriptor) {
         self.name = descriptor.name.rawValue
         self.description = descriptor.description
         self.inputSchema = descriptor.inputSchema
+        self.meta = descriptor.maxResultSizeChars.map { ["anthropic/maxResultSizeChars": $0] }
     }
 }
 

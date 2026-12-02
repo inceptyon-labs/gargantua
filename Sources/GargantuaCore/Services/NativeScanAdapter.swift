@@ -103,7 +103,7 @@ public struct NativeScanAdapter: ScanAdapter {
     ///
     /// Each child the size walker visits emits a `.checked` event; each result
     /// that survives deduplication emits a `.match` event with byte count;
-    /// per-rule warnings emit a `.failed` event.
+    /// a search that hit its limit emits one `.failed` event for the whole scan.
     public func scan(
         progress: ScanProgress? = nil,
         observer: (any ScanProgressObserving)?
@@ -165,16 +165,21 @@ public struct NativeScanAdapter: ScanAdapter {
             referenceDate: Date()
         )
 
-        for (idx, evaluation) in evaluations.enumerated() {
+        // One warning per scan: on a large projects folder nearly every `**` rule
+        // reaches the limit, and a line for each would bury the results.
+        let cutShort = zip(applicable, evaluations).filter { $0.1?.searchCutShort == true }.map(\.0)
+        if let first = cutShort.first {
+            let subject = cutShort.count == 1 ? first.name : "\(cutShort.count) rules"
+            let warning = "Search limit reached for \(subject). Items in deeply nested folders may be missing."
+            await progress?.recordError(warning)
+            observerRef?.didEmit(ScanProgressEvent(
+                path: first.id,
+                outcome: .failed(reason: warning)
+            ))
+        }
+
+        for evaluation in evaluations {
             guard let evaluation else { continue }
-            let rule = applicable[idx]
-            for warning in evaluation.warnings {
-                await progress?.recordError(warning)
-                observerRef?.didEmit(ScanProgressEvent(
-                    path: rule.id,
-                    outcome: .failed(reason: warning)
-                ))
-            }
             // Deduplicate by path across rules so overlapping rules don't double-count
             // bytes or trigger a second recycle attempt after the first succeeds.
             // The surviving entry takes the stricter rule's safety and any app
