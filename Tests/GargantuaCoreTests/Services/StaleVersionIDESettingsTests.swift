@@ -137,6 +137,9 @@ struct StaleVersionIDESettingsTests {
         let fixture = try Self.makeFixture()
         let root = try fixture.makeDir("JetBrains")
         let pinned = try fixture.makeVersion("JetBrains/GoLand2021.1")
+        try fixture.makeVersion("JetBrains/GoLand2022.1")
+        try fixture.age("JetBrains/GoLand2021.1")
+        try fixture.age("JetBrains/GoLand2022.1")
 
         let results = try await Self.scan(
             [Self.family(root: root)],
@@ -144,7 +147,7 @@ struct StaleVersionIDESettingsTests {
             policy: StaleVersionRetentionPolicy(pinnedPaths: [pinned.path])
         )
 
-        #expect(results.isEmpty)
+        #expect(results.map(\.name) == ["GoLand — 2022.1"])
     }
 
     @Test("installed names are not computed when no family uses the style")

@@ -9,7 +9,7 @@ extension StaleVersionScanAdapter {
 
     private static let ideDisplayNames: [String: String] = [
         "IdeaIC": "IntelliJ IDEA Community",
-        "IntelliJIdea": "IntelliJ IDEA Ultimate",
+        "IntelliJIdea": "IntelliJ IDEA",
         "IdeaIE": "IntelliJ IDEA Educational",
         "PyCharmCE": "PyCharm Community",
         "AndroidStudio": "Android Studio",
@@ -100,14 +100,16 @@ extension StaleVersionScanAdapter {
         let ordered = candidates.sorted { $0.1.version > $1.1.version }
 
         let newest = isInstalled
-            ? Set(ordered.map(\.1.version).prefix(policy.keepLatest(for: family)))
+            ? Set(Array(Set(ordered.map(\.1.version))).sorted(by: >).prefix(policy.keepLatest(for: family)))
             : []
         let keptNewestVersion = ordered.first { newest.contains($0.1.version) }?.0.version ?? ""
-        let recentlyUsedNewest: String? = {
-            guard !isInstalled, let top = ordered.first,
-                  let used = Self.lastUsed(top.0.url),
-                  Date().timeIntervalSince(used) < Self.recentUseWindow else { return nil }
-            return top.0.version
+        let recentlyUsedNewest: StaleVersionIdentifier? = {
+            guard !isInstalled, let top = ordered.first?.1.version else { return nil }
+            let usedRecently = ordered.contains { folder, candidate in
+                guard candidate.version == top, let used = Self.lastUsed(folder.url) else { return false }
+                return Date().timeIntervalSince(used) < Self.recentUseWindow
+            }
+            return usedRecently ? top : nil
         }()
         let installedText = installedVersions.count == 1
             ? "\(groupPretty) \(installedVersions[0]) is installed"
@@ -131,7 +133,7 @@ extension StaleVersionScanAdapter {
                     "\(pretty) \(version) is the newest settings folder; a newer version imports it on first launch."
                 )
             }
-            if recentlyUsedNewest == version {
+            if recentlyUsedNewest == candidate.version {
                 return decision(.keep, "\(pretty) \(version) settings changed in the last 30 days, "
                     + "so the IDE may still be installed somewhere Gargantua doesn't look.")
             }
