@@ -96,11 +96,13 @@ public struct StaleVersionScanAdapter: ScanAdapter {
     }
 
     public func discoverGroups() -> [StaleVersionGroup] {
-        let usesIDESettings = families.contains {
-            if case .versionedProductFolders = $0.style { return true }
-            return false
+        var installedIDEData: Set<String>?
+        let installedIDEDataOnce = { () -> Set<String> in
+            if let installedIDEData { return installedIDEData }
+            let names = self.installedIDEDataDirectories()
+            installedIDEData = names
+            return names
         }
-        let installedIDEData = usesIDESettings ? installedIDEDataDirectories() : []
         return families.flatMap { family in
             switch family.style {
             case .immediateChildren:
@@ -111,7 +113,7 @@ public struct StaleVersionScanAdapter: ScanAdapter {
                 return discoverVersionedProductFolderGroups(
                     family: family,
                     productPrefix: productPrefix,
-                    installedDataDirectories: installedIDEData
+                    installedDataDirectories: installedIDEDataOnce
                 )
             }
         }

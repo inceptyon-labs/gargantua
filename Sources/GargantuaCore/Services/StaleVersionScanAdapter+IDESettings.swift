@@ -26,12 +26,30 @@ extension StaleVersionScanAdapter {
         ideDisplayNames[product] ?? product
     }
 
+    /// Unified IntelliJ IDEA and PyCharm replaced their Community product names (`IdeaIC`, `PyCharmCE`).
+    private static func lineage(_ product: String) -> String {
+        switch product {
+        case "IdeaIC": "IntelliJIdea"
+        case "PyCharmCE": "PyCharm"
+        default: product
+        }
+    }
+
+    private static let recentUseWindow: TimeInterval = 30 * 24 * 60 * 60
+
+    /// Latest change to the folder or its `options` subfolder; nil when neither can be read.
+    private static func lastUsed(_ url: URL) -> Date? {
+        let modified = { (url: URL) in try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        return [modified(url), modified(url.appendingPathComponent("options", isDirectory: true))]
+            .compactMap(\.self)
+            .max()
+    }
+
     func discoverVersionedProductFolderGroups(
         family: StaleVersionFamilyDefinition,
         productPrefix: String?,
-        installedDataDirectories: Set<String>
+        installedDataDirectories: () -> Set<String>
     ) -> [StaleVersionGroup] {
-        let installedProducts = Set(installedDataDirectories.compactMap { Self.splitIDEFolderName($0)?.product })
         let folders = family.roots.flatMap { root in
             versionDirectories(in: root).compactMap { url -> IDEFolder? in
                 guard let parts = Self.splitIDEFolderName(url.lastPathComponent) else { return nil }
@@ -39,78 +57,92 @@ extension StaleVersionScanAdapter {
                 return IDEFolder(url: url, product: parts.product, version: parts.version)
             }
         }
+        guard !folders.isEmpty else { return [] }
 
-        return Dictionary(grouping: folders, by: \.product).keys.sorted().compactMap { product in
-            ideSettingsGroup(
-                family: family,
-                product: product,
-                folders: folders.filter { $0.product == product },
-                installedNames: installedDataDirectories,
-                isInstalled: installedProducts.contains(product)
-            )
-        }
+        let installedNames = installedDataDirectories()
+        return Dictionary(grouping: folders, by: { Self.lineage($0.product) })
+            .sorted { $0.key < $1.key }
+            .compactMap { lineage, lineageFolders in
+                ideSettingsGroup(
+                    family: family,
+                    lineage: lineage,
+                    folders: lineageFolders,
+                    installedNames: installedNames
+                )
+            }
     }
 
     private func ideSettingsGroup(
         family: StaleVersionFamilyDefinition,
-        product: String,
+        lineage: String,
         folders: [IDEFolder],
-        installedNames: Set<String>,
-        isInstalled: Bool
+        installedNames: Set<String>
     ) -> StaleVersionGroup? {
-        let pretty = Self.prettyIDEName(product)
+        let groupPretty = Self.prettyIDEName(lineage)
+        let familyID = "\(family.id)-\(lineage.lowercased())"
         let candidates = folders.compactMap { folder -> (IDEFolder, StaleVersionCandidate)? in
             makeCandidate(
                 family: family,
-                familyID: "\(family.id)-\(product.lowercased())",
-                productName: pretty,
+                familyID: familyID,
+                productName: Self.prettyIDEName(folder.product),
                 versionName: folder.version,
                 url: folder.url
             ).map { (folder, $0) }
         }
         guard !candidates.isEmpty else { return nil }
 
-        let newest = isInstalled
-            ? Set(candidates.map(\.1.version).sorted(by: >).prefix(policy.keepLatest(for: family)))
-            : []
         let installedVersions = installedNames
             .compactMap { Self.splitIDEFolderName($0) }
-            .filter { $0.product == product }
+            .filter { Self.lineage($0.product) == lineage }
             .map(\.version)
             .sorted { StaleVersionIdentifier($0) < StaleVersionIdentifier($1) }
-            .joined(separator: ", ")
+        let isInstalled = !installedVersions.isEmpty
+        let ordered = candidates.sorted { $0.1.version > $1.1.version }
 
-        let decisions = candidates
-            .sorted { $0.1.version > $1.1.version }
-            .map { folder, candidate -> StaleVersionDecision in
-                let version = folder.version
-                func decision(_ action: StaleVersionRetentionAction, _ rationale: String) -> StaleVersionDecision {
-                    StaleVersionDecision(candidate: candidate, action: action, rationale: rationale)
-                }
-                if policy.isPinned(path: candidate.path) {
-                    return decision(.keep, "\(pretty) \(version) settings are pinned by a user exclusion.")
-                }
-                if installedNames.contains(folder.url.lastPathComponent) {
-                    return decision(.keep, "\(pretty) \(version) is installed and uses this settings folder.")
-                }
-                if newest.contains(candidate.version) {
-                    return decision(
-                        .keep,
-                        "\(pretty) \(version) is the newest settings folder; a newer version imports it on first launch."
-                    )
-                }
-                if isInstalled {
-                    return decision(.drop, "\(pretty) \(installedVersions) is installed; this \(version) folder holds settings and "
-                        + "plugins from an older version, and the newer version already imported them.")
-                }
-                return decision(.drop, "No \(pretty) app is installed; this folder holds its \(version) settings and plugins. "
-                    + "Copy anything you want to keep from its options folder first.")
+        let newest = isInstalled
+            ? Set(ordered.map(\.1.version).prefix(policy.keepLatest(for: family)))
+            : []
+        let keptNewestVersion = ordered.first { newest.contains($0.1.version) }?.0.version ?? ""
+        let recentlyUsedNewest: String? = {
+            guard !isInstalled, let top = ordered.first,
+                  let used = Self.lastUsed(top.0.url),
+                  Date().timeIntervalSince(used) < Self.recentUseWindow else { return nil }
+            return top.0.version
+        }()
+        let installedText = installedVersions.count == 1
+            ? "\(groupPretty) \(installedVersions[0]) is installed"
+            : "\(groupPretty) \(installedVersions.joined(separator: ", ")) are installed"
+
+        let decisions = ordered.map { folder, candidate -> StaleVersionDecision in
+            let version = folder.version
+            let pretty = Self.prettyIDEName(folder.product)
+            func decision(_ action: StaleVersionRetentionAction, _ rationale: String) -> StaleVersionDecision {
+                StaleVersionDecision(candidate: candidate, action: action, rationale: rationale)
             }
+            if policy.isPinned(path: candidate.path) {
+                return decision(.keep, "\(pretty) \(version) settings are pinned by a user exclusion.")
+            }
+            if installedNames.contains(folder.url.lastPathComponent) {
+                return decision(.keep, "\(pretty) \(version) is installed and uses this settings folder.")
+            }
+            if newest.contains(candidate.version) {
+                return decision(
+                    .keep,
+                    "\(pretty) \(version) is the newest settings folder; a newer version imports it on first launch."
+                )
+            }
+            if recentlyUsedNewest == version {
+                return decision(.keep, "\(pretty) \(version) settings changed in the last 30 days, "
+                    + "so the IDE may still be installed somewhere Gargantua doesn't look.")
+            }
+            if isInstalled {
+                return decision(.drop, "\(installedText) and the newer \(keptNewestVersion) settings folder is kept, "
+                    + "so this \(version) folder of older settings and plugins isn't needed.")
+            }
+            return decision(.drop, "No \(pretty) app is installed; this folder holds its \(version) settings and plugins. "
+                + "Copy anything you want to keep from its options folder first.")
+        }
 
-        return StaleVersionGroup(
-            familyID: "\(family.id)-\(product.lowercased())",
-            productName: pretty,
-            decisions: decisions
-        )
+        return StaleVersionGroup(familyID: familyID, productName: groupPretty, decisions: decisions)
     }
 }

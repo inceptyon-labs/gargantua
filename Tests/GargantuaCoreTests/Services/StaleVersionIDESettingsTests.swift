@@ -5,14 +5,14 @@ import Testing
 @Suite("StaleVersionScanAdapter IDE settings")
 struct StaleVersionIDESettingsTests {
 
-    private static func makeFixture() throws -> FixtureTree {
+    static func makeFixture() throws -> FixtureTree {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("StaleVersionIDESettingsTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return FixtureTree(root: root)
     }
 
-    private static func family(root: URL, prefix: String? = nil) -> StaleVersionFamilyDefinition {
+    static func family(root: URL, prefix: String? = nil) -> StaleVersionFamilyDefinition {
         StaleVersionFamilyDefinition(
             id: prefix == nil ? "jetbrains-ide-settings" : "android-studio-settings",
             productName: "IDE settings",
@@ -24,7 +24,7 @@ struct StaleVersionIDESettingsTests {
         )
     }
 
-    private static func scan(
+    static func scan(
         _ families: [StaleVersionFamilyDefinition],
         installed: Set<String>,
         policy: StaleVersionRetentionPolicy = StaleVersionRetentionPolicy()
@@ -81,6 +81,10 @@ struct StaleVersionIDESettingsTests {
         )
 
         #expect(results.map(\.name) == ["Android Studio — 2025.2.1"])
+        let text = try #require(results.first).explanation
+        #expect(text.contains("2026.2.2 is installed"))
+        #expect(text.contains("2025.3.4 settings folder is kept"))
+        #expect(!text.contains("imported"))
     }
 
     @Test("products with no installed app are all offered")
@@ -89,6 +93,8 @@ struct StaleVersionIDESettingsTests {
         let root = try fixture.makeDir("JetBrains")
         try fixture.makeVersion("JetBrains/GoLand2021.1")
         try fixture.makeVersion("JetBrains/IntelliJIdea2021.1")
+        try fixture.age("JetBrains/GoLand2021.1")
+        try fixture.age("JetBrains/IntelliJIdea2021.1")
 
         let results = try await Self.scan([Self.family(root: root)], installed: [])
 
@@ -119,6 +125,7 @@ struct StaleVersionIDESettingsTests {
         for name in ["Chrome", "Foo2024.1", "AndroidStudio2024.1"] {
             try fixture.makeVersion("Google/\(name)")
         }
+        try fixture.age("Google/AndroidStudio2024.1")
 
         let results = try await Self.scan([Self.family(root: root, prefix: "AndroidStudio")], installed: [])
 
@@ -160,14 +167,30 @@ struct StaleVersionIDESettingsTests {
         #expect(calls.total == 0)
     }
 
-    private final class CallCounter: @unchecked Sendable {
+    @Test("installed names are not computed when no versioned folders exist")
+    func lazyWithoutFolders() async throws {
+        let fixture = try Self.makeFixture()
+        let root = try fixture.makeDir("JetBrains")
+        try fixture.makeVersion("JetBrains/consentOptions")
+        let calls = CallCounter()
+        let adapter = StaleVersionScanAdapter(
+            families: [Self.family(root: root), Self.family(root: root, prefix: "AndroidStudio")],
+            installedIDEDataDirectories: { calls.increment(); return [] }
+        )
+
+        _ = adapter.discoverGroups()
+
+        #expect(calls.total == 0)
+    }
+
+    final class CallCounter: @unchecked Sendable {
         private let lock = NSLock()
         private var value = 0
         var total: Int { lock.withLock { value } }
         func increment() { lock.withLock { value += 1 } }
     }
 
-    private final class FixtureTree {
+    final class FixtureTree {
         let root: URL
 
         init(root: URL) {
@@ -189,6 +212,18 @@ struct StaleVersionIDESettingsTests {
         func makeVersion(_ relative: String) throws -> URL {
             let url = try makeDir(relative)
             try Data(repeating: 0x1, count: 128).write(to: url.appendingPathComponent("payload.bin"))
+            return url
+        }
+
+        /// Sets the folder's and its `options` subfolder's mtime; call after creating contents.
+        @discardableResult
+        func age(_ relative: String, days: Int = 120) throws -> URL {
+            let url = root.appendingPathComponent(relative, isDirectory: true)
+            let date = Date().addingTimeInterval(-Double(days) * 86400)
+            for target in [url, url.appendingPathComponent("options", isDirectory: true)]
+                where FileManager.default.fileExists(atPath: target.path) {
+                try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: target.path)
+            }
             return url
         }
     }
