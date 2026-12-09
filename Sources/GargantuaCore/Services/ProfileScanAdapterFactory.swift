@@ -3,8 +3,9 @@ import Foundation
 /// Builds the default multi-adapter scan pipeline for a cleanup profile.
 public enum ProfileScanAdapterFactory {
     /// - Parameter pathExclusions: the user's Settings › Exclusions patterns.
-    ///   Every adapter's results are filtered against them; the stale-version
-    ///   and AI-model adapters also use them to pin or skip paths while scanning.
+    ///   Every adapter's results are filtered against them; the stale-version,
+    ///   editor-extension and AI-model adapters also use them to pin or skip
+    ///   paths while scanning.
     public static func make(
         profile: CleanupProfile,
         scanRoots: [URL]? = nil,
@@ -19,6 +20,10 @@ public enum ProfileScanAdapterFactory {
                 StaleVersionScanAdapter.loadDefaults(
                     categories: categories,
                     policy: staleVersionPolicy
+                ),
+                EditorExtensionResidueScanAdapter.loadDefaults(
+                    categories: categories,
+                    pinnedPaths: pathExclusions
                 ),
                 AIModelIntelligenceScanAdapter.loadDefaults(
                     categories: categories,
