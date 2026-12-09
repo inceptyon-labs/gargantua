@@ -310,6 +310,7 @@ struct EditorExtensionResidueScanAdapterTests {
 }
 
 extension EditorExtensionResidueScanAdapterTests {
+
     // MARK: - Shared extensions directories
 
     /// Editor B's extensions dir is a symlink to editor A's; each has its own user data.
