@@ -201,6 +201,8 @@ public struct StaleVersionFamilyDefinition: Sendable, Equatable {
     public enum DiscoveryStyle: Sendable, Equatable {
         case immediateChildren
         case jetBrainsToolboxApps
+        /// `<Product><YYYY.N>` folders (JetBrains IDE settings); `productPrefix` limits which products count.
+        case versionedProductFolders(productPrefix: String?)
     }
 
     public let id: String

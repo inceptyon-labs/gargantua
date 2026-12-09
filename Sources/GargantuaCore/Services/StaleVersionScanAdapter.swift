@@ -8,17 +8,20 @@ public struct StaleVersionScanAdapter: ScanAdapter {
     public static let category = "dev_artifacts"
 
     private let families: [StaleVersionFamilyDefinition]
-    private let policy: StaleVersionRetentionPolicy
+    let policy: StaleVersionRetentionPolicy
     private let categories: Set<String>?
+    let installedIDEDataDirectories: @Sendable () -> Set<String>
 
     public init(
         families: [StaleVersionFamilyDefinition],
         policy: StaleVersionRetentionPolicy = StaleVersionRetentionPolicy(),
-        categories: Set<String>? = nil
+        categories: Set<String>? = nil,
+        installedIDEDataDirectories: @escaping @Sendable () -> Set<String> = { JetBrainsInstallationIndex.installedDataDirectoryNames() }
     ) {
         self.families = families
         self.policy = policy
         self.categories = categories
+        self.installedIDEDataDirectories = installedIDEDataDirectories
     }
 
     public static func loadDefaults(
@@ -62,7 +65,26 @@ public struct StaleVersionScanAdapter: ScanAdapter {
             tags: ["developer", "jetbrains", staleVersionsTag]
         )
 
-        return xcodeFamilies + [jetBrains]
+        let jetBrainsSettings = StaleVersionFamilyDefinition(
+            id: "jetbrains-ide-settings",
+            productName: "JetBrains IDE settings",
+            sourceName: "JetBrains",
+            roots: [homeDirectory.appendingPathComponent("Library/Application Support/JetBrains", isDirectory: true)],
+            style: .versionedProductFolders(productPrefix: nil),
+            keepLatest: 1,
+            tags: ["developer", "jetbrains", staleVersionsTag]
+        )
+        let androidStudioSettings = StaleVersionFamilyDefinition(
+            id: "android-studio-settings",
+            productName: "Android Studio settings",
+            sourceName: "Android Studio",
+            roots: [homeDirectory.appendingPathComponent("Library/Application Support/Google", isDirectory: true)],
+            style: .versionedProductFolders(productPrefix: "AndroidStudio"),
+            keepLatest: 1,
+            tags: ["developer", "android", staleVersionsTag]
+        )
+
+        return xcodeFamilies + [jetBrains, jetBrainsSettings, androidStudioSettings]
     }
 
     public func scan(progress: ScanProgress?) async throws -> [ScanResult] {
@@ -74,12 +96,23 @@ public struct StaleVersionScanAdapter: ScanAdapter {
     }
 
     public func discoverGroups() -> [StaleVersionGroup] {
-        families.flatMap { family in
+        let usesIDESettings = families.contains {
+            if case .versionedProductFolders = $0.style { return true }
+            return false
+        }
+        let installedIDEData = usesIDESettings ? installedIDEDataDirectories() : []
+        return families.flatMap { family in
             switch family.style {
             case .immediateChildren:
                 return discoverImmediateChildGroup(family: family).map { [$0] } ?? []
             case .jetBrainsToolboxApps:
                 return discoverJetBrainsGroups(family: family)
+            case let .versionedProductFolders(productPrefix):
+                return discoverVersionedProductFolderGroups(
+                    family: family,
+                    productPrefix: productPrefix,
+                    installedDataDirectories: installedIDEData
+                )
             }
         }
     }
@@ -201,8 +234,8 @@ public struct StaleVersionScanAdapter: ScanAdapter {
     }
 }
 
-private extension StaleVersionScanAdapter {
-    private func versionDirectories(in root: URL) -> [URL] {
+extension StaleVersionScanAdapter {
+    func versionDirectories(in root: URL) -> [URL] {
         let fm = FileManager.default
         guard fm.fileExists(atPath: root.path),
               let children = try? fm.contentsOfDirectory(
@@ -218,7 +251,7 @@ private extension StaleVersionScanAdapter {
         }
     }
 
-    private func makeCandidate(
+    func makeCandidate(
         family: StaleVersionFamilyDefinition,
         familyID: String,
         productName: String,
