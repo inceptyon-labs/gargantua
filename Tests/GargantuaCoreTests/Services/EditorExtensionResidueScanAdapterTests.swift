@@ -17,6 +17,8 @@ struct EditorExtensionResidueScanAdapterTests {
         )
     }
 
+    private static let unrelated = sample("/usr/sbin/unrelated", start: 1)
+
     private static let past = Date(timeIntervalSince1970: 0)
 
     private static let editorExe = "/Applications/Test Editor.app/Contents/MacOS/Electron"
@@ -90,7 +92,8 @@ struct EditorExtensionResidueScanAdapterTests {
             editorOverride: EditorDefinition? = nil, now: Date = Date()
         ) async throws -> [ScanResult] {
             try await EditorExtensionResidueScanAdapter(
-                editors: [editorOverride ?? editor], processes: StubProcesses(samples: samples),
+                editors: [editorOverride ?? editor],
+                processes: StubProcesses(samples: samples + [EditorExtensionResidueScanAdapterTests.unrelated]),
                 pinnedPaths: pinned, categories: categories, now: { now }
             ).scan(progress: nil)
         }
@@ -303,5 +306,124 @@ struct EditorExtensionResidueScanAdapterTests {
         #expect(try await f.scan(editorOverride: viaLink).count == 1)
         let running = Self.sample(dir.path + "/bin/server", start: 1)
         #expect(try await f.scan([running], editorOverride: viaLink).isEmpty)
+    }
+}
+
+extension EditorExtensionResidueScanAdapterTests {
+    // MARK: - Shared extensions directories
+
+    /// Editor B's extensions dir is a symlink to editor A's; each has its own user data.
+    private struct SharedFixture {
+        let a: Fixture
+        let b: EditorDefinition
+        let bData: URL
+        let link: URL
+
+        init() throws {
+            a = try Fixture()
+            link = a.root.appendingPathComponent("link", isDirectory: true)
+            try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: a.extensions.path)
+            bData = a.root.appendingPathComponent("dataB", isDirectory: true)
+            b = EditorDefinition(
+                id: "testb", displayName: "Test Editor B", extensionsDirectory: link,
+                userDataDirectory: bData, appBundleNames: ["Test Editor B.app"]
+            )
+        }
+
+        func scan(_ samples: [RawProcessSample] = [], editors: [EditorDefinition]? = nil) async throws -> [ScanResult] {
+            try await EditorExtensionResidueScanAdapter(
+                editors: editors ?? [a.editor, b],
+                processes: StubProcesses(samples: samples + [EditorExtensionResidueScanAdapterTests.unrelated]),
+                now: { Date() }
+            ).scan(progress: nil)
+        }
+    }
+
+    @Test("shared dir: a folder registered only in the other editor is held; an unregistered one is emitted once for the first editor")
+    func sharedDirRegistrations() async throws {
+        let s = try SharedFixture()
+        try s.a.registry("[\(s.a.entry("pub.ext", "1.0.0", "pub.ext-1.0.0", stamp: 1000))]")
+        try s.a.folder("pub.ext-1.0.0")
+        try s.a.folder("old.ext-1.0.0", id: "old.ext")
+        let results = try await s.scan()
+        #expect(results.count == 1)
+        #expect(results[0].id.hasPrefix("editor-extension-residue:test:"))
+        #expect(results[0].path.hasSuffix("old.ext-1.0.0"))
+    }
+
+    @Test("shared dir: the other editor running with a successor stamp after its start holds the folder")
+    func sharedDirOtherEditorRunning() async throws {
+        let s = try SharedFixture()
+        try s.a.registry("[\(s.a.entry("pub.ext", "2.0.0", "pub.ext-2.0.0", stamp: 2_000_000))]")
+        try s.a.folder("pub.ext-1.0.0")
+        try s.a.folder("pub.ext-2.0.0", version: "2.0.0")
+        let runningB = Self.sample("/Applications/Test Editor B.app/Contents/MacOS/Electron", start: 1000)
+        #expect(try await s.scan([runningB]).isEmpty)
+        #expect(try await s.scan().count == 1)
+    }
+
+    @Test("shared dir: an undecodable registry for one editor emits nothing for the group")
+    func sharedDirBadRegistry() async throws {
+        let s = try SharedFixture()
+        try s.a.registry()
+        try s.a.folder("pub.ext-1.0.0")
+        #expect(try await s.scan().count == 1)
+        let profile = s.bData.appendingPathComponent("User/profiles/p1", isDirectory: true)
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        try "not json".write(to: profile.appendingPathComponent("extensions.json"), atomically: true, encoding: .utf8)
+        #expect(try await s.scan().isEmpty)
+    }
+
+    // MARK: - Running-editor rules
+
+    @Test("a folder created at or after the editor start is held even outside the recent window")
+    func createdAfterStartHeld() async throws {
+        let f = try Fixture()
+        try f.registry("[\(f.entry("pub.ext", "2.0.0", "pub.ext-2.0.0", stamp: 1_000_000))]")
+        try f.folder("pub.ext-2.0.0", version: "2.0.0")
+        let now = Date(timeIntervalSince1970: 100_000)
+        try f.folder("pub.ext-1.0.0", created: Date(timeIntervalSince1970: 5001))
+        // Successor stamp (1000 s) is before start (5000 s); only created >= start can hold it.
+        #expect(try await f.scan([Self.sample(Self.editorExe, start: 5000)], now: now).isEmpty)
+        try f.setCreated(Date(timeIntervalSince1970: 4999), f.extensions.appendingPathComponent("pub.ext-1.0.0"))
+        #expect(try await f.scan([Self.sample(Self.editorExe, start: 5000)], now: now).count == 1)
+    }
+
+    @Test("with several registries, a registry older than the start and a folder older than the start is emitted")
+    func multiRegistryEmitted() async throws {
+        let f = try Fixture()
+        try f.registry("[\(f.entry("pub.ext", "2.0.0", "pub.ext-2.0.0", stamp: 1000))]",
+                       modified: Date(timeIntervalSince1970: 100))
+        try f.profileRegistry()
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 100)],
+            ofItemAtPath: f.root.appendingPathComponent("data/User/profiles/p1/extensions.json").path
+        )
+        try f.folder("pub.ext-1.0.0")
+        try f.folder("pub.ext-2.0.0", version: "2.0.0")
+        #expect(try await f.scan([Self.sample(Self.editorExe, start: 2000)]).count == 1)
+    }
+
+    @Test("an empty process snapshot returns nothing")
+    func emptyProcessSnapshot() async throws {
+        let f = try Fixture()
+        try f.registry()
+        try f.folder("pub.ext-1.0.0")
+        let results = try await EditorExtensionResidueScanAdapter(
+            editors: [f.editor], processes: StubProcesses(samples: [])
+        ).scan(progress: nil)
+        #expect(results.isEmpty)
+    }
+
+    @Test("a Finder-style app copy counts as running; a nested helper app does not")
+    func renamedAppCopy() async throws {
+        let f = try Fixture()
+        try f.registry("[\(f.entry("pub.ext", "2.0.0", "pub.ext-2.0.0", stamp: 2_000_000))]")
+        try f.folder("pub.ext-1.0.0")
+        try f.folder("pub.ext-2.0.0", version: "2.0.0")
+        let copy = "/Applications/Test Editor 2.app/Contents/MacOS/Electron"
+        #expect(try await f.scan([Self.sample(copy, start: 1000)]).isEmpty)
+        let helper = "/Applications/Test Editor.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper"
+        #expect(try await f.scan([Self.sample(helper, start: 1000)]).count == 1)
     }
 }

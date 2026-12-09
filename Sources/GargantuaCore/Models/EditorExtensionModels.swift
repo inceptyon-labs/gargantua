@@ -97,3 +97,42 @@ public struct EditorExtensionSnapshot: Sendable, Equatable {
         self.folders = folders
     }
 }
+
+extension EditorExtensionSnapshot {
+    /// Merges snapshots of editors that share one extensions directory. Folders and
+    /// the attributed editor come from the first; registrations are unioned, with a
+    /// nil (unknown) stamp dominating so a folder is only ever held back more.
+    static func merged(_ snapshots: [EditorExtensionSnapshot]) -> EditorExtensionSnapshot? {
+        guard let first = snapshots.first else { return nil }
+        var ids: [String: Int64?] = [:]
+        var versions: [String: String] = [:]
+        var newestVersionStamp: [String: Int64] = [:]
+        for snap in snapshots {
+            for (id, stamp) in snap.registeredIDs {
+                if let existing = ids[id] {
+                    if let a = existing, let b = stamp { ids[id] = max(a, b) } else { ids[id] = .some(nil) }
+                } else {
+                    ids[id] = stamp
+                }
+                let rank = stamp ?? Int64.min
+                if versions[id] == nil || rank > newestVersionStamp[id] ?? Int64.min {
+                    if let version = snap.registeredVersions[id] {
+                        versions[id] = version
+                        newestVersionStamp[id] = rank
+                    }
+                }
+            }
+        }
+        let dates = snapshots.map(\.registryModifiedAt)
+        return EditorExtensionSnapshot(
+            editor: first.editor,
+            registeredFolderNames: snapshots.reduce(into: Set<String>()) { $0.formUnion($1.registeredFolderNames) },
+            registeredIDs: ids,
+            registeredVersions: versions,
+            obsoleteFolderNames: snapshots.reduce(into: Set<String>()) { $0.formUnion($1.obsoleteFolderNames) },
+            registryCount: snapshots.reduce(0) { $0 + $1.registryCount },
+            registryModifiedAt: dates.contains { $0 == nil } ? nil : dates.compactMap { $0 }.max(),
+            folders: first.folders
+        )
+    }
+}

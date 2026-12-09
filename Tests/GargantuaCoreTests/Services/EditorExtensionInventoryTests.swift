@@ -171,4 +171,19 @@ struct EditorExtensionInventoryTests {
         #expect((snap.registeredIDs["a.b"] ?? 1) == nil)
         #expect(snap.registeredVersions["a.b"] == "2.0.0")
     }
+
+    @Test("a profiles path that is a plain file means no profiles; a symlinked extensions dir is listed")
+    func profilesNotADirectoryAndSymlink() throws {
+        let f = try Self.makeFixture()
+        try f.registry("[]")
+        try f.write("x", to: f.userData.appendingPathComponent("User/profiles"))
+        try f.folder("pub.ext-1.0.0")
+        #expect(try #require(EditorExtensionInventory().snapshot(for: f.editor)).folders.count == 1)
+
+        let link = f.root.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: f.extensions.path)
+        let viaLink = EditorDefinition(id: "t", displayName: "T", extensionsDirectory: link,
+                                       userDataDirectory: f.userData, appBundleNames: [])
+        #expect(try #require(EditorExtensionInventory().snapshot(for: viaLink)).folders.map(\.folderName) == ["pub.ext-1.0.0"])
+    }
 }

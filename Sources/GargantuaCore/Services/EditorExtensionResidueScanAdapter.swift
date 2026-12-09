@@ -47,13 +47,27 @@ public struct EditorExtensionResidueScanAdapter: ScanAdapter {
     public func scan(progress: ScanProgress?) async throws -> [ScanResult] {
         guard categories == nil || categories?.contains(Self.category) == true else { return [] }
         let samples = processes.snapshot()
+        // An empty snapshot means enumeration failed; running editors can't be ruled out.
+        guard !samples.isEmpty else { return [] }
         let current = now()
-        return editors.flatMap { editor -> [ScanResult] in
-            guard let snapshot = inventory.snapshot(for: editor) else { return [] }
-            let start = Self.runningStart(of: editor, in: samples)
+        let taken = editors.map { ($0, inventory.snapshot(for: $0)) }
+        var groupOrder: [String] = []
+        var groups: [String: [(editor: EditorDefinition, snapshot: EditorExtensionSnapshot?)]] = [:]
+        for (editor, snapshot) in taken {
+            let key = editor.extensionsDirectory.resolvingSymlinksInPath().path
+            if groups[key] == nil { groupOrder.append(key) }
+            groups[key, default: []].append((editor, snapshot))
+        }
+        return groupOrder.flatMap { key -> [ScanResult] in
+            let members = groups[key] ?? []
+            let snapshots = members.compactMap(\.snapshot)
+            guard snapshots.count == members.count,
+                  let snapshot = members.count == 1 ? snapshots.first : EditorExtensionSnapshot.merged(snapshots)
+            else { return [] }
+            let starts = members.compactMap { Self.runningStart(of: $0.editor, in: samples) }
+            let start = starts.min()
             return snapshot.folders
                 .filter { !snapshot.registeredFolderNames.contains($0.folderName.lowercased()) }
-                .sorted { $0.folderName < $1.folderName }
                 .compactMap { makeResult(folder: $0, snapshot: snapshot, start: start, samples: samples,
                                          clock: (current, recentInstallWindow)) }
         }
@@ -62,11 +76,18 @@ public struct EditorExtensionResidueScanAdapter: ScanAdapter {
 
 private extension EditorExtensionResidueScanAdapter {
     static func runningStart(of editor: EditorDefinition, in samples: [RawProcessSample]) -> UInt64? {
-        let markers = editor.appBundleNames.map { "/\($0)/Contents/MacOS/" }
+        // Matches "X.app" and Finder-style copies such as "X 2.app", but not nested helper apps.
+        let patterns = editor.appBundleNames.compactMap { name -> NSRegularExpression? in
+            let base = name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+            return try? NSRegularExpression(
+                pattern: "/" + NSRegularExpression.escapedPattern(for: base) + "( [0-9]+)?\\.app/Contents/MacOS/"
+            )
+        }
         return samples
             .filter { sample in
                 guard let path = sample.executablePath else { return false }
-                return markers.contains { path.contains($0) }
+                let range = NSRange(path.startIndex..., in: path)
+                return patterns.contains { $0.firstMatch(in: path, range: range) != nil }
             }
             .map(\.startTimeUnixSeconds)
             .min()

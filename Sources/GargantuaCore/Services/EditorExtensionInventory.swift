@@ -55,9 +55,10 @@ public struct EditorExtensionInventory: Sendable {
         var registryURLs = [editor.extensionsDirectory.appendingPathComponent("extensions.json")]
         let profilesDir = editor.userDataDirectory.appendingPathComponent("User/profiles", isDirectory: true)
         var profiles: [URL] = []
-        if fm.fileExists(atPath: profilesDir.path) {
-            guard let listed = try? fm.contentsOfDirectory(at: profilesDir, includingPropertiesForKeys: nil) else { return nil }
-            profiles = listed
+        do {
+            profiles = try fm.contentsOfDirectory(at: profilesDir, includingPropertiesForKeys: nil)
+        } catch {
+            guard Self.isMissingPath(error) else { return nil }
         }
         for profile in profiles.sorted(by: { $0.path < $1.path }) {
             let registry = profile.appendingPathComponent("extensions.json")
@@ -83,8 +84,16 @@ public struct EditorExtensionInventory: Sendable {
             obsoleteFolderNames: obsoleteFolders(in: editor.extensionsDirectory),
             registryCount: registryURLs.count,
             registryModifiedAt: modified,
-            folders: scanFolders(in: editor.extensionsDirectory)
+            folders: scanFolders(in: editor.extensionsDirectory.resolvingSymlinksInPath())
         )
+    }
+
+    /// True only for "no such file or directory" / "not a directory" errors.
+    private static func isMissingPath(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if let cocoa = error as? CocoaError, cocoa.code == .fileReadNoSuchFile || cocoa.code == .fileNoSuchFile { return true }
+        let candidates = [ns] + [ns.userInfo[NSUnderlyingErrorKey] as? NSError].compactMap { $0 }
+        return candidates.contains { $0.domain == NSPOSIXErrorDomain && [ENOENT, ENOTDIR].contains(Int32($0.code)) }
     }
 
     private func obsoleteFolders(in dir: URL) -> Set<String> {
