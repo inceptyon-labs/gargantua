@@ -34,7 +34,8 @@ public struct EditorDefinition: Sendable, Equatable {
             editor("vscodium", "VSCodium", ".vscode-oss", "VSCodium", ["VSCodium.app"]),
             editor("cursor", "Cursor", ".cursor", "Cursor", ["Cursor.app"]),
             editor("windsurf", "Windsurf", ".windsurf", "Windsurf", ["Windsurf.app"]),
-            editor("antigravity", "Antigravity", ".antigravity", "Antigravity", ["Antigravity IDE.app", "Antigravity.app"]),
+            editor("antigravity", "Antigravity", ".antigravity", "Antigravity", ["Antigravity.app"]),
+            editor("antigravity-ide", "Antigravity IDE", ".antigravity-ide", "Antigravity IDE", ["Antigravity IDE.app"]),
         ]
     }
 }
@@ -60,14 +61,18 @@ public struct EditorExtensionFolder: Sendable, Equatable {
 /// What an editor's registries say is installed, alongside what is on disk.
 public struct EditorExtensionSnapshot: Sendable, Equatable {
     public let editor: EditorDefinition
+    /// Lowercased registered folder names (APFS is case-insensitive).
     public let registeredFolderNames: Set<String>
     /// Lowercased extension ID -> newest metadata.installedTimestamp (ms since epoch)
-    /// among its registered entries; nil value when no entry had one.
+    /// among its registered entries; nil value when any entry for the ID lacks one.
     public let registeredIDs: [String: Int64?]
-    /// Registered version string per lowercased ID (the entry with the newest installedTimestamp,
-    /// else the first one read), for explanations like "superseded by 2.11.0".
+    /// Registered version string per lowercased ID: the entry with the newest installedTimestamp
+    /// when any entry has one, else the first entry read. Used for explanations like "superseded by 2.11.0".
     public let registeredVersions: [String: String]
+    /// Lowercased folder names listed in `.obsolete`.
     public let obsoleteFolderNames: Set<String>
+    /// Number of registry files read (the default one plus one per profile).
+    public let registryCount: Int
     /// Newest modification date across all registry files read; nil if unreadable.
     public let registryModifiedAt: Date?
     public let folders: [EditorExtensionFolder]
@@ -78,6 +83,7 @@ public struct EditorExtensionSnapshot: Sendable, Equatable {
         registeredIDs: [String: Int64?],
         registeredVersions: [String: String],
         obsoleteFolderNames: Set<String>,
+        registryCount: Int,
         registryModifiedAt: Date?,
         folders: [EditorExtensionFolder]
     ) {
@@ -86,6 +92,7 @@ public struct EditorExtensionSnapshot: Sendable, Equatable {
         self.registeredIDs = registeredIDs
         self.registeredVersions = registeredVersions
         self.obsoleteFolderNames = obsoleteFolderNames
+        self.registryCount = registryCount
         self.registryModifiedAt = registryModifiedAt
         self.folders = folders
     }

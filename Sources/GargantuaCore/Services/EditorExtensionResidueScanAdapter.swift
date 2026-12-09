@@ -12,14 +12,20 @@ public struct EditorExtensionResidueScanAdapter: ScanAdapter {
     private let processes: any ProcessSnapshotProviding
     private let policy: StaleVersionRetentionPolicy
     private let categories: Set<String>?
+    private let now: @Sendable () -> Date
+    private let recentInstallWindow: TimeInterval
 
     public init(
         editors: [EditorDefinition],
         inventory: EditorExtensionInventory = EditorExtensionInventory(),
         processes: any ProcessSnapshotProviding = DefaultProcessSnapshotProvider(),
         pinnedPaths: Set<String> = [],
-        categories: Set<String>? = nil
+        categories: Set<String>? = nil,
+        now: @escaping @Sendable () -> Date = { Date() },
+        recentInstallWindow: TimeInterval = 600
     ) {
+        self.now = now
+        self.recentInstallWindow = recentInstallWindow
         self.editors = editors
         self.inventory = inventory
         self.processes = processes
@@ -41,13 +47,15 @@ public struct EditorExtensionResidueScanAdapter: ScanAdapter {
     public func scan(progress: ScanProgress?) async throws -> [ScanResult] {
         guard categories == nil || categories?.contains(Self.category) == true else { return [] }
         let samples = processes.snapshot()
+        let current = now()
         return editors.flatMap { editor -> [ScanResult] in
             guard let snapshot = inventory.snapshot(for: editor) else { return [] }
             let start = Self.runningStart(of: editor, in: samples)
             return snapshot.folders
-                .filter { !snapshot.registeredFolderNames.contains($0.folderName) }
+                .filter { !snapshot.registeredFolderNames.contains($0.folderName.lowercased()) }
                 .sorted { $0.folderName < $1.folderName }
-                .compactMap { makeResult(folder: $0, snapshot: snapshot, start: start, samples: samples) }
+                .compactMap { makeResult(folder: $0, snapshot: snapshot, start: start, samples: samples,
+                                         clock: (current, recentInstallWindow)) }
         }
     }
 }
@@ -68,11 +76,23 @@ private extension EditorExtensionResidueScanAdapter {
         folder: EditorExtensionFolder,
         snapshot: EditorExtensionSnapshot,
         start: UInt64?,
-        samples: [RawProcessSample]
+        samples: [RawProcessSample],
+        clock: (now: Date, window: TimeInterval)
     ) -> Bool {
-        let prefix = folder.url.path + "/"
-        if samples.contains(where: { $0.executablePath?.hasPrefix(prefix) == true }) { return true }
+        let prefixes = [folder.url.path + "/", folder.url.resolvingSymlinksInPath().path + "/"]
+        if samples.contains(where: { sample in
+            sample.executablePath.map { path in prefixes.contains { path.hasPrefix($0) } } == true
+        }) { return true }
+        // The editor moves a new folder into place before it writes extensions.json.
+        guard let created = (try? folder.url.resourceValues(forKeys: [.creationDateKey]))?.creationDate else { return true }
+        if created.timeIntervalSince(clock.now) > -clock.window { return true }
         guard let start else { return false }
+        if created.timeIntervalSince1970 >= Double(start) { return true }
+        if snapshot.registryCount > 1 {
+            // Another profile's window may still have it loaded; per-ID stamps can't show that.
+            guard let modified = snapshot.registryModifiedAt else { return true }
+            return modified.timeIntervalSince1970 >= Double(start)
+        }
         if let entry = snapshot.registeredIDs[folder.extensionID] {
             guard let stamp = entry else { return true }
             return stamp / 1000 >= Int64(start)
@@ -85,11 +105,12 @@ private extension EditorExtensionResidueScanAdapter {
         folder: EditorExtensionFolder,
         snapshot: EditorExtensionSnapshot,
         start: UInt64?,
-        samples: [RawProcessSample]
+        samples: [RawProcessSample],
+        clock: (now: Date, window: TimeInterval)
     ) -> ScanResult? {
         let path = folder.url.path
         guard !policy.isPinned(path: path),
-              !Self.isHeldBack(folder: folder, snapshot: snapshot, start: start, samples: samples)
+              !Self.isHeldBack(folder: folder, snapshot: snapshot, start: start, samples: samples, clock: clock)
         else { return nil }
         let size = DirectorySizeScanner.directorySize(at: path).totalSize
         guard size > 0 else { return nil }
@@ -99,7 +120,7 @@ private extension EditorExtensionResidueScanAdapter {
         let safety: SafetyLevel
         let confidence: Int
         let explanation: String
-        if snapshot.obsoleteFolderNames.contains(folder.folderName) {
+        if snapshot.obsoleteFolderNames.contains(folder.folderName.lowercased()) {
             safety = .safe
             confidence = 92
             let suffix = registeredVersion.map { " The registered version is \($0)." } ?? ""
@@ -108,8 +129,9 @@ private extension EditorExtensionResidueScanAdapter {
         } else if snapshot.registeredIDs[folder.extensionID] != nil {
             safety = .review
             confidence = 85
+            let which = folder.version.isEmpty ? "this folder" : "this \(folder.version) folder"
             explanation = "\(editor.displayName) now uses \(folder.displayName) \(registeredVersion ?? "a newer version"); "
-                + "this \(folder.version) folder is no longer registered."
+                + "\(which) is no longer registered."
         } else {
             safety = .review
             confidence = 75

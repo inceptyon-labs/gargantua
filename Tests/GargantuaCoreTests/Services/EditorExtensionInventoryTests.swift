@@ -38,14 +38,16 @@ struct EditorExtensionInventoryTests {
         return fixture
     }
 
-    @Test("defaults lists the six editors in order under the given home")
+    @Test("defaults lists the seven editors in order under the given home")
     func defaultsList() {
         let home = URL(fileURLWithPath: "/Users/x", isDirectory: true)
         let editors = EditorDefinition.defaults(homeDirectory: home)
-        #expect(editors.map(\.id) == ["vscode", "vscode-insiders", "vscodium", "cursor", "windsurf", "antigravity"])
+        #expect(editors.map(\.id) == ["vscode", "vscode-insiders", "vscodium", "cursor", "windsurf", "antigravity", "antigravity-ide"])
         #expect(editors[0].extensionsDirectory.path == "/Users/x/.vscode/extensions")
         #expect(editors[0].userDataDirectory.path == "/Users/x/Library/Application Support/Code")
-        #expect(editors[5].appBundleNames == ["Antigravity IDE.app", "Antigravity.app"])
+        #expect(editors[5].appBundleNames == ["Antigravity.app"])
+        #expect(editors[6].extensionsDirectory.path == "/Users/x/.antigravity-ide/extensions")
+        #expect(editors[6].appBundleNames == ["Antigravity IDE.app"])
     }
 
     @Test("default and profile registries are unioned; IDs lowercased; newest timestamp wins version")
@@ -64,6 +66,7 @@ struct EditorExtensionInventoryTests {
         #expect(snap.registeredIDs["foo.bar"] == .some(200))
         #expect(snap.registeredVersions == ["foo.bar": "2.0.0"])
         #expect(snap.registryModifiedAt != nil)
+        #expect(snap.registryCount == 3)
     }
 
     @Test("location.path is used when relativeLocation is absent")
@@ -136,5 +139,36 @@ struct EditorExtensionInventoryTests {
         #expect(folder.extensionID == "foo.bar")
         #expect(folder.version == "1.2.3")
         #expect(folder.displayName == "foo.bar-1.2.3-darwin-arm64")
+    }
+
+    @Test("an entry with neither relativeLocation nor location fails the whole editor closed")
+    func entryWithoutLocation() throws {
+        let f = try Self.makeFixture()
+        try f.registry(#"[{"identifier":{"id":"a.b"},"version":"1.0.0"}]"#)
+        #expect(EditorExtensionInventory().snapshot(for: f.editor) == nil)
+    }
+
+    @Test("an unreadable profiles directory fails closed")
+    func unreadableProfiles() throws {
+        let f = try Self.makeFixture()
+        try f.registry("[]")
+        try f.profile("p1", "[]")
+        let dir = f.userData.appendingPathComponent("User/profiles")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        #expect(EditorExtensionInventory().snapshot(for: f.editor) == nil)
+    }
+
+    @Test("an ID with a stamped and an unstamped entry has a nil stamp but keeps the newest version")
+    func mixedStamps() throws {
+        let f = try Self.makeFixture()
+        try f.registry("""
+        [{"identifier":{"id":"a.b"},"version":"1.0.0","relativeLocation":"a.b-1.0.0"},
+         {"identifier":{"id":"a.b"},"version":"2.0.0","relativeLocation":"a.b-2.0.0","metadata":{"installedTimestamp":500}}]
+        """)
+        let snap = try #require(EditorExtensionInventory().snapshot(for: f.editor))
+        #expect(snap.registeredIDs.keys.contains("a.b"))
+        #expect((snap.registeredIDs["a.b"] ?? 1) == nil)
+        #expect(snap.registeredVersions["a.b"] == "2.0.0")
     }
 }

@@ -17,6 +17,8 @@ struct EditorExtensionResidueScanAdapterTests {
         )
     }
 
+    private static let past = Date(timeIntervalSince1970: 0)
+
     private static let editorExe = "/Applications/Test Editor.app/Contents/MacOS/Electron"
 
     private struct Fixture {
@@ -52,8 +54,21 @@ struct EditorExtensionResidueScanAdapterTests {
             try "{\(map)}".write(to: extensions.appendingPathComponent(".obsolete"), atomically: true, encoding: .utf8)
         }
 
+        func setCreated(_ date: Date, _ dir: URL) throws {
+            try FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: dir.path)
+        }
+
+        func profileRegistry(_ json: String = "[]") throws {
+            let dir = root.appendingPathComponent("data/User/profiles/p1", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try json.write(to: dir.appendingPathComponent("extensions.json"), atomically: true, encoding: .utf8)
+        }
+
         @discardableResult
-        func folder(_ name: String, id: String = "pub.ext", version: String = "1.0.0", display: String = "Ext") throws -> URL {
+        func folder(
+            _ name: String, id: String = "pub.ext", version: String = "1.0.0", display: String = "Ext",
+            created: Date = EditorExtensionResidueScanAdapterTests.past
+        ) throws -> URL {
             let dir = extensions.appendingPathComponent(name, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let parts = id.split(separator: ".").map(String.init)
@@ -61,6 +76,7 @@ struct EditorExtensionResidueScanAdapterTests {
             {"publisher":"\(parts[0])","name":"\(parts[1])","version":"\(version)","displayName":"\(display)"}
             """.write(to: dir.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
             try "payload".write(to: dir.appendingPathComponent("data.txt"), atomically: true, encoding: .utf8)
+            try setCreated(created, dir)
             return dir
         }
 
@@ -70,11 +86,12 @@ struct EditorExtensionResidueScanAdapterTests {
         }
 
         func scan(
-            _ samples: [RawProcessSample] = [], pinned: Set<String> = [], categories: Set<String>? = nil
+            _ samples: [RawProcessSample] = [], pinned: Set<String> = [], categories: Set<String>? = nil,
+            editorOverride: EditorDefinition? = nil, now: Date = Date()
         ) async throws -> [ScanResult] {
             try await EditorExtensionResidueScanAdapter(
-                editors: [editor], processes: StubProcesses(samples: samples),
-                pinnedPaths: pinned, categories: categories
+                editors: [editorOverride ?? editor], processes: StubProcesses(samples: samples),
+                pinnedPaths: pinned, categories: categories, now: { now }
             ).scan(progress: nil)
         }
     }
@@ -188,5 +205,103 @@ struct EditorExtensionResidueScanAdapterTests {
         try f.registry("not json")
         try f.folder("pub.ext-1.0.0")
         #expect(try await f.scan().isEmpty)
+    }
+
+    @Test("running editor with a nil-stamp registration holds the folder back")
+    func nilStampHeld() async throws {
+        let f = try Fixture()
+        try f.registry("[\(f.entry("pub.ext", "2.0.0", "pub.ext-2.0.0"))]")
+        try f.folder("pub.ext-1.0.0")
+        #expect(try await f.scan([Self.sample(Self.editorExe, start: 1000)]).isEmpty)
+    }
+
+    @Test("a successor stamp or registry mtime exactly at editor start holds the folder back")
+    func startBoundary() async throws {
+        let f = try Fixture()
+        try f.registry("[\(f.entry("pub.ext", "2.0.0", "pub.ext-2.0.0", stamp: 1_000_000))]")
+        try f.folder("pub.ext-1.0.0")
+        #expect(try await f.scan([Self.sample(Self.editorExe, start: 1000)]).isEmpty)
+
+        let g = try Fixture()
+        try g.registry(modified: Date(timeIntervalSince1970: 1000))
+        try g.folder("pub.ext-1.0.0")
+        #expect(try await g.scan([Self.sample(Self.editorExe, start: 1000)]).isEmpty)
+    }
+
+    @Test("an empty folder is not emitted")
+    func emptyFolder() async throws {
+        let f = try Fixture()
+        try f.registry()
+        let dir = f.extensions.appendingPathComponent("pub.ext-1.0.0", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try f.setCreated(Self.past, dir)
+        #expect(try await f.scan().isEmpty)
+    }
+
+    @Test("a helper process inside the app bundle does not count as the editor running")
+    func helperNotEditor() async throws {
+        let f = try Fixture()
+        try f.registry("[\(f.entry("pub.ext", "2.0.0", "pub.ext-2.0.0", stamp: 2_000_000))]")
+        try f.folder("pub.ext-1.0.0")
+        let helper = "/Applications/Test Editor.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper"
+        #expect(try await f.scan([Self.sample(helper, start: 1000)]).count == 1)
+    }
+
+    @Test("a folder registered only in a profile registry is not emitted")
+    func profileOnlyRegistration() async throws {
+        let f = try Fixture()
+        try f.registry()
+        try f.profileRegistry("[\(f.entry("pub.ext", "1.0.0", "pub.ext-1.0.0", stamp: 1000))]")
+        try f.folder("pub.ext-1.0.0")
+        #expect(try await f.scan().isEmpty)
+    }
+
+    @Test("folder matching ignores case")
+    func caseInsensitive() async throws {
+        let f = try Fixture()
+        try f.registry("[\(f.entry("Foo.Bar", "1.0.0", "Foo.Bar-1.0.0", stamp: 1000))]")
+        try f.folder("foo.bar-1.0.0", id: "foo.bar")
+        #expect(try await f.scan().isEmpty)
+    }
+
+    @Test("a recently created folder is held back; an older one is emitted")
+    func recentCreation() async throws {
+        let f = try Fixture()
+        try f.registry()
+        let now = Date()
+        try f.folder("pub.ext-1.0.0", created: now.addingTimeInterval(-60))
+        #expect(try await f.scan(now: now).isEmpty)
+        try f.setCreated(now.addingTimeInterval(-3600), f.extensions.appendingPathComponent("pub.ext-1.0.0"))
+        #expect(try await f.scan(now: now).count == 1)
+    }
+
+    @Test("with several registries a running editor holds back when any registry changed after start")
+    func multiRegistryHeld() async throws {
+        let f = try Fixture()
+        try f.registry("[\(f.entry("pub.ext", "2.0.0", "pub.ext-2.0.0", stamp: 1000))]",
+                       modified: Date(timeIntervalSince1970: 100))
+        try f.profileRegistry()
+        try f.folder("pub.ext-1.0.0")
+        try f.folder("pub.ext-2.0.0", version: "2.0.0")
+        #expect(try await f.scan([Self.sample(Self.editorExe, start: 2000)]).isEmpty)
+    }
+
+    @Test("a process under the symlink-resolved folder path holds it back")
+    func symlinkedExtensionsDir() async throws {
+        let f = try Fixture()
+        try f.registry()
+        let dir = try f.folder("pub.ext-1.0.0")
+        let link = f.root.deletingLastPathComponent().appendingPathComponent("link-\(UUID().uuidString)")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: f.root.path)
+        defer { try? FileManager.default.removeItem(at: link) }
+        let viaLink = EditorDefinition(
+            id: "test", displayName: "Test Editor",
+            extensionsDirectory: link.appendingPathComponent("ext", isDirectory: true),
+            userDataDirectory: f.root.appendingPathComponent("data", isDirectory: true),
+            appBundleNames: ["Test Editor.app"]
+        )
+        #expect(try await f.scan(editorOverride: viaLink).count == 1)
+        let running = Self.sample(dir.path + "/bin/server", start: 1)
+        #expect(try await f.scan([running], editorOverride: viaLink).isEmpty)
     }
 }

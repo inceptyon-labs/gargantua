@@ -16,21 +16,26 @@ private struct RegistryAccumulator {
     var ids: [String: Int64?] = [:]
     var versions: [String: String] = [:]
     private var newest: [String: Int64] = [:]
+    private var unstamped = Set<String>()
 
-    mutating func add(_ entry: RegistryEntry) {
-        if let name = entry.relativeLocation ?? entry.location?.path.map({ ($0 as NSString).lastPathComponent }) {
-            folderNames.insert(name)
+    /// Returns false when the entry names no folder, so the registry can't be trusted.
+    mutating func add(_ entry: RegistryEntry) -> Bool {
+        guard let name = entry.relativeLocation ?? entry.location?.path.map({ ($0 as NSString).lastPathComponent }) else {
+            return false
         }
+        folderNames.insert(name.lowercased())
         let id = entry.identifier.id.lowercased()
         if let stamp = entry.metadata?.installedTimestamp {
-            guard stamp >= newest[id] ?? Int64.min else { return }
+            guard stamp >= newest[id] ?? Int64.min else { return true }
             newest[id] = stamp
-            ids[id] = stamp
+            if !unstamped.contains(id) { ids[id] = stamp }
             if let version = entry.version { versions[id] = version }
-        } else if newest[id] == nil {
+        } else {
+            unstamped.insert(id)
             ids[id] = .some(nil)
-            if let version = entry.version { versions[id] = version }
+            if newest[id] == nil, let version = entry.version { versions[id] = version }
         }
+        return true
     }
 }
 
@@ -49,7 +54,11 @@ public struct EditorExtensionInventory: Sendable {
 
         var registryURLs = [editor.extensionsDirectory.appendingPathComponent("extensions.json")]
         let profilesDir = editor.userDataDirectory.appendingPathComponent("User/profiles", isDirectory: true)
-        let profiles = (try? fm.contentsOfDirectory(at: profilesDir, includingPropertiesForKeys: nil)) ?? []
+        var profiles: [URL] = []
+        if fm.fileExists(atPath: profilesDir.path) {
+            guard let listed = try? fm.contentsOfDirectory(at: profilesDir, includingPropertiesForKeys: nil) else { return nil }
+            profiles = listed
+        }
         for profile in profiles.sorted(by: { $0.path < $1.path }) {
             let registry = profile.appendingPathComponent("extensions.json")
             if fm.fileExists(atPath: registry.path) { registryURLs.append(registry) }
@@ -63,7 +72,7 @@ public struct EditorExtensionInventory: Sendable {
             if let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
                 modified = max(modified ?? date, date)
             }
-            entries.forEach { acc.add($0) }
+            for entry in entries where !acc.add(entry) { return nil }
         }
 
         return EditorExtensionSnapshot(
@@ -72,6 +81,7 @@ public struct EditorExtensionInventory: Sendable {
             registeredIDs: acc.ids,
             registeredVersions: acc.versions,
             obsoleteFolderNames: obsoleteFolders(in: editor.extensionsDirectory),
+            registryCount: registryURLs.count,
             registryModifiedAt: modified,
             folders: scanFolders(in: editor.extensionsDirectory)
         )
@@ -80,7 +90,7 @@ public struct EditorExtensionInventory: Sendable {
     private func obsoleteFolders(in dir: URL) -> Set<String> {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent(".obsolete")),
               let map = try? JSONDecoder().decode([String: Bool].self, from: data) else { return [] }
-        return Set(map.filter { $0.value }.keys)
+        return Set(map.filter { $0.value }.keys.map { $0.lowercased() })
     }
 
     private func scanFolders(in dir: URL) -> [EditorExtensionFolder] {
