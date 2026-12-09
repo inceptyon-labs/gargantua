@@ -97,7 +97,10 @@ extension StaleVersionScanAdapter {
             .map(\.version)
             .sorted { StaleVersionIdentifier($0) < StaleVersionIdentifier($1) }
         let isInstalled = !installedVersions.isEmpty
-        let ordered = candidates.sorted { $0.1.version > $1.1.version }
+        let ordered = candidates.sorted { lhs, rhs in
+            if lhs.1.version != rhs.1.version { return lhs.1.version > rhs.1.version }
+            return lhs.1.path.localizedStandardCompare(rhs.1.path) == .orderedAscending
+        }
 
         let newest = isInstalled
             ? Set(Array(Set(ordered.map(\.1.version))).sorted(by: >).prefix(policy.keepLatest(for: family)))

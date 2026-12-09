@@ -109,14 +109,14 @@ extension StaleVersionIDESettingsTests {
     }
 
     @Test("tied newest versions across a lineage are kept when any folder was used recently",
-          arguments: [["IdeaIC2025.2", "IntelliJIdea2025.2"], ["IntelliJIdea2025.2", "IdeaIC2025.2"]])
-    func tiedNewestKept(creationOrder: [String]) async throws {
+          arguments: ["IdeaIC2025.2", "IntelliJIdea2025.2"])
+    func tiedNewestKept(agedTie: String) async throws {
         let fixture = try Self.makeFixture()
         let root = try fixture.makeDir("JetBrains")
-        for name in creationOrder + ["IdeaIC2024.1"] {
+        for name in ["IdeaIC2025.2", "IntelliJIdea2025.2", "IdeaIC2024.1"] {
             try fixture.makeVersion("JetBrains/\(name)")
         }
-        try fixture.age("JetBrains/IdeaIC2025.2")
+        try fixture.age("JetBrains/\(agedTie)")
         try fixture.age("JetBrains/IdeaIC2024.1")
 
         let results = try await Self.scan([Self.family(root: root)], installed: [])
