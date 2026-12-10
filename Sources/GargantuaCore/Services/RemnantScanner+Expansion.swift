@@ -95,16 +95,19 @@ extension RemnantScanner {
     /// names; the two directories are absolute paths and must not contain `..`.
     private static func substituteExtensionTokens(in templates: [String], for reference: EditorExtensionReference?) -> [String] {
         guard let reference else { return templates }
-        return templates.compactMap { candidate in
-            guard extensionTokens.contains(where: candidate.contains) else { return candidate }
+        return templates.flatMap { candidate -> [String] in
+            guard extensionTokens.contains(where: candidate.contains) else { return [candidate] }
+            let dirs = [reference.userDataDirectory] + reference.additionalUserDataDirectories
+            let validDirs = dirs.filter { $0.hasPrefix("/") && !pathContainsParentTraversal($0) }
             guard EditorExtensionReference.isValidExtensionID(reference.extensionID),
                   let id = safeVariant(reference.extensionID),
-                  !pathContainsParentTraversal(reference.userDataDirectory),
-                  !pathContainsParentTraversal(reference.extensionsDirectory) else { return nil }
-            return candidate
+                  reference.extensionsDirectory.hasPrefix("/"),
+                  !pathContainsParentTraversal(reference.extensionsDirectory) else { return [] }
+            let base = candidate
                 .replacingOccurrences(of: "{extensionID}", with: id)
-                .replacingOccurrences(of: "{editorUserData}", with: reference.userDataDirectory)
                 .replacingOccurrences(of: "{editorExtensionsDir}", with: reference.extensionsDirectory)
+            guard base.contains("{editorUserData}") else { return [base] }
+            return validDirs.map { base.replacingOccurrences(of: "{editorUserData}", with: $0) }
         }
     }
 

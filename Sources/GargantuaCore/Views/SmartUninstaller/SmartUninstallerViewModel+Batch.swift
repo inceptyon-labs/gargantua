@@ -44,7 +44,13 @@ extension SmartUninstallerViewModel {
         var plans: [UninstallPlan] = []
         for (idx, app) in appsToScan.enumerated() {
             if Task.isCancelled { return }
-            let plan = await Task.detached { planner.plan(for: app, includeAppBundle: true) }.value
+            guard let fresh = await refreshedForPlanning(app) else {
+                // The extension was removed since the list loaded: skip it.
+                removeVanishedItem(app)
+                phase = .batchScanning(completed: idx + 1, total: appsToScan.count)
+                continue
+            }
+            let plan = await Task.detached { planner.plan(for: fresh, includeAppBundle: true) }.value
             plans.append(plan)
             phase = .batchScanning(completed: idx + 1, total: appsToScan.count)
         }

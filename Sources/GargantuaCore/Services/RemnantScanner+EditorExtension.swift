@@ -32,7 +32,7 @@ extension RemnantScanner {
         let siblings = Set((rule.appliesTo?.extensionIDs ?? []).filter { $0 != reference.extensionID })
         let usedElsewhere = reference.sharedWithOtherInstalls
             || !siblings.isDisjoint(with: reference.otherRegisteredExtensionIDs)
-        let roots = [reference.userDataDirectory, reference.extensionsDirectory]
+        let roots = [reference.userDataDirectory, reference.extensionsDirectory] + reference.additionalUserDataDirectories
         return items.map { item in
             let outside = !roots.contains(where: { isPath(item.path, under: $0) })
             let incomplete = outside && !reference.inventoryComplete

@@ -53,6 +53,20 @@ public struct UninstallExecutionResult: Sendable {
     public let editorCommands: [String]
     /// Shown when the editor is still running and keeps the extension loaded.
     public let editorReloadNote: String?
+    /// Paths the editor's CLI removed itself; they never went to the Trash.
+    public let editorRemovedPaths: [String]
+    /// Display name of the editor behind `editorRemovedPaths`.
+    public let editorName: String?
+
+    /// Summary notes about editor extension handling, in display order.
+    public var editorNotes: [String] {
+        var notes: [String] = []
+        if !editorRemovedPaths.isEmpty, let editorName {
+            notes.append("\(editorName) removed the extension folder itself, so it isn't in the Trash.")
+        }
+        if let editorReloadNote { notes.append(editorReloadNote) }
+        return notes
+    }
 
     public init(
         cleanupResult: CleanupResult,
@@ -60,7 +74,9 @@ public struct UninstallExecutionResult: Sendable {
         privilegedItems: [ScanResult],
         auditWritten: Bool,
         editorCommands: [String] = [],
-        editorReloadNote: String? = nil
+        editorReloadNote: String? = nil,
+        editorRemovedPaths: [String] = [],
+        editorName: String? = nil
     ) {
         self.cleanupResult = cleanupResult
         self.dryRun = dryRun
@@ -68,6 +84,8 @@ public struct UninstallExecutionResult: Sendable {
         self.auditWritten = auditWritten
         self.editorCommands = editorCommands
         self.editorReloadNote = editorReloadNote
+        self.editorRemovedPaths = editorRemovedPaths
+        self.editorName = editorName
     }
 }
 
@@ -185,15 +203,6 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
         self.isEditorRunning = isEditorRunning
     }
 
-    @Sendable
-    public static func isEditorAppRunning(_ reference: EditorExtensionReference) -> Bool {
-        guard let appPath = reference.editorAppPath else { return false }
-        let target = URL(fileURLWithPath: appPath).standardizedFileURL.path
-        return NSWorkspace.shared.runningApplications.contains {
-            $0.bundleURL?.standardizedFileURL.path == target
-        }
-    }
-
     /// Return a copy with a progress observer attached.
     public func withObserver(_ observer: any ScanProgressObserving) -> UninstallExecutor {
         UninstallExecutor(
@@ -249,21 +258,24 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
             )
         }
 
-        // Editor extensions: stop processes running from the planned paths
-        // (e.g. a language server), then let the editor's CLI remove the
-        // extension so its registry stays consistent.
-        let editorPhase = await runEditorExtensionPhase(plan: plan, items: items, options: options)
-
         // Spotlight-rule remnants are preference entries, not files — partition
         // them out before the Trash/privileged split so they never reach
         // `moveToTrash`, then remove them through cfprefsd below.
         let spotlightRemnants = items.filter { $0.category == .spotlightRules }
-        let fileScanItems = items
-            .filter { $0.category != .spotlightRules && !editorPhase.removedPaths.contains($0.path) }
-            .map { $0.toScanResult() }
+        let candidateItems = items.filter { $0.category != .spotlightRules }.map { $0.toScanResult() }
+        // Preflight first so a throw leaves nothing half-done.
+        let authorizedHelper = try preflightPrivilegedHelper(
+            for: candidateItems.filter(requiresPrivilegedHelper),
+            options: options
+        )
+
+        // Editor extensions: stop processes running from the planned paths
+        // (e.g. a language server), then let the editor's CLI remove the
+        // extension so its registry stays consistent.
+        let editorPhase = await runEditorExtensionPhase(plan: plan, items: items, options: options)
+        let fileScanItems = candidateItems.filter { !editorPhase.removedPaths.contains($0.path) }
         let privileged = fileScanItems.filter(requiresPrivilegedHelper)
         let ordinary = fileScanItems.filter { !requiresPrivilegedHelper($0) }
-        let authorizedHelper = try preflightPrivilegedHelper(for: privileged, options: options)
 
         // A halt (task cancellation) stops before the next item and skips the
         // Spotlight and admin-helper phases; what already ran is kept and audited.
@@ -319,7 +331,9 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
             privilegedItems: privileged,
             auditWritten: auditWritten,
             editorCommands: editorPhase.commands,
-            editorReloadNote: editorPhase.reloadNote
+            editorReloadNote: editorPhase.reloadNote,
+            editorRemovedPaths: editorPhase.removedPaths.sorted(),
+            editorName: plan.app.editorExtension?.editorName
         )
     }
 

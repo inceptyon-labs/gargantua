@@ -3,7 +3,9 @@ import SwiftUI
 extension UninstallAppPickerView {
     @ViewBuilder
     var emptyState: some View {
-        if viewModel.scope == .extensions, viewModel.extensionItems.isEmpty {
+        if viewModel.scope == .extensions, viewModel.extensionsLoading {
+            emptyStateLoadingExtensions
+        } else if viewModel.scope == .extensions, viewModel.extensionItems.isEmpty {
             emptyStateNoExtensions
         } else if viewModel.scope == .apps, viewModel.apps.isEmpty {
             emptyStateNoApps
@@ -12,6 +14,17 @@ extension UninstallAppPickerView {
         } else {
             emptyStateAllFiltered
         }
+    }
+
+    var emptyStateLoadingExtensions: some View {
+        VStack(spacing: GargantuaSpacing.space3) {
+            AccretionDiskView(activityRate: 6, size: 24, color: GargantuaColors.ink4)
+
+            Text("Looking for editor extensions")
+                .font(GargantuaFonts.heading)
+                .foregroundStyle(GargantuaColors.ink2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     var emptyStateNoExtensions: some View {
@@ -88,7 +101,9 @@ extension UninstallAppPickerView {
                 .font(GargantuaFonts.heading)
                 .foregroundStyle(GargantuaColors.ink2)
 
-            Text("Search covers app name and bundle identifier. Try a shorter or different term.")
+            Text(viewModel.scope == .extensions
+                ? "Search covers extension name, id, publisher and editor. Try a shorter or different term."
+                : "Search covers app name and bundle identifier. Try a shorter or different term.")
                 .font(GargantuaFonts.body)
                 .foregroundStyle(GargantuaColors.ink3)
                 .multilineTextAlignment(.center)
@@ -121,7 +136,9 @@ extension UninstallAppPickerView {
                 .font(GargantuaFonts.heading)
                 .foregroundStyle(GargantuaColors.ink2)
 
-            Text("Every installed app is filtered out. Turn on \"Show system apps\" if you're looking for one of those.")
+            Text(viewModel.scope == .extensions
+                ? "Every extension is filtered out."
+                : "Every installed app is filtered out. Turn on \"Show system apps\" if you're looking for one of those.")
                 .font(GargantuaFonts.body)
                 .foregroundStyle(GargantuaColors.ink3)
                 .multilineTextAlignment(.center)

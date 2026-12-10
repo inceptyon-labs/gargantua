@@ -174,4 +174,37 @@ struct UninstallExecutorEditorExtensionTests {
         #expect(methods.contains(.toolNative))
         #expect(h.audit.entries.filter { $0.cleanupMethod == .trash }.allSatisfy { !$0.files.map(\.path).contains(Self.folderPath) })
     }
+
+    @Test("CLI failure with the folder already gone is recorded as editor-removed")
+    @MainActor
+    func cliFalseFolderGone() async throws {
+        let h = Harness()
+        h.uninstaller.result = false
+        let result = try await Self.run(h, plan: Self.plan(), folderExists: { $0 != Self.folderPath })
+        #expect(result.editorRemovedPaths == [Self.folderPath])
+        #expect(!h.remover.removedPaths.contains(Self.folderPath))
+        #expect(result.editorNotes.contains("VS Code removed the extension folder itself, so it isn't in the Trash."))
+    }
+
+    @Test("a folder the editor didn't remove is not listed as editor-removed")
+    @MainActor
+    func trashedNotEditorRemoved() async throws {
+        let result = try await Self.run(Harness(), plan: Self.plan(), folderExists: { _ in true })
+        #expect(result.editorRemovedPaths.isEmpty)
+        #expect(result.editorNotes.isEmpty)
+    }
+
+    @Test("a privileged preflight failure leaves the editor step unrun")
+    @MainActor
+    func preflightBeforeEditorStep() async throws {
+        let h = Harness()
+        let helperItem = Self.remnant("daemon", path: "/Library/LaunchDaemons/x.plist", ruleID: "test")
+        let base = Self.plan()
+        let plan = UninstallPlan(app: base.app, appBundle: base.appBundle, remnants: base.remnants + [helperItem])
+        await #expect(throws: UninstallExecutionError.self) {
+            _ = try await Self.run(h, plan: plan, folderExists: { _ in true })
+        }
+        #expect(h.uninstaller.uninstallCalls == 0)
+        #expect(h.terminator.calls.isEmpty)
+    }
 }

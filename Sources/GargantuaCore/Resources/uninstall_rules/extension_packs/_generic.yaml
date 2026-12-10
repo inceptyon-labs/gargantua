@@ -15,6 +15,7 @@ remnant_rules:
     explanation: Settings and state this extension stored for the editor.
     source:
       name: Editor extension
+    regenerates: false
     tags: [extension_pack, editor_extension]
 
   - id: ext_workspace_storage
@@ -27,6 +28,7 @@ remnant_rules:
     explanation: Per-workspace data this extension stored.
     source:
       name: Editor extension
+    regenerates: false
     tags: [extension_pack, editor_extension]
 
   - id: ext_cached_vsix

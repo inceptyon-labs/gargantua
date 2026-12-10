@@ -204,6 +204,28 @@ struct UninstallExecutorTests {
         #expect(remover.removedPaths == [app.bundlePath])
     }
 
+    @Test("audit counts a folder and its nested subfolder's bytes once")
+    @MainActor
+    func auditDeduplicatesNestedBytes() async throws {
+        let audit = SpyUninstallAuditRecorder()
+        let parent = Self.makeRemnant(id: "parent", path: "/tmp/Demo", safety: .review, size: 100)
+        let child = Self.makeRemnant(id: "child", path: "/tmp/Demo/Sub", safety: .review, size: 40)
+        let executor = UninstallExecutor(
+            remover: SpyUninstallRemover(),
+            processTerminator: SpyProcessTerminator(),
+            auditRecorder: audit
+        )
+
+        _ = try await executor.execute(
+            Self.makePlan(remnants: [parent, child]),
+            options: UninstallExecutionOptions(confirmationMethod: .summaryDialog),
+            authorization: .unchecked(.uninstaller)
+        )
+
+        #expect(audit.entries.count == 1)
+        #expect(audit.entries[0].bytesFreed == 100)
+    }
+
     static func makePlan(remnants: [RemnantItem]) -> UninstallPlan {
         UninstallPlan(app: makeApp(), remnants: remnants)
     }

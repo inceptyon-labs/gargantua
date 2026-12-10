@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 struct EditorExtensionPhaseResult {
@@ -8,6 +9,16 @@ struct EditorExtensionPhaseResult {
 }
 
 extension UninstallExecutor {
+    @Sendable
+    public static func isEditorAppRunning(_ reference: EditorExtensionReference) -> Bool {
+        let targets = Set(([reference.editorAppPath].compactMap { $0 } + reference.memberAppPaths)
+            .map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        guard !targets.isEmpty else { return false }
+        return NSWorkspace.shared.runningApplications.contains {
+            $0.bundleURL.map { targets.contains($0.standardizedFileURL.path) } == true
+        }
+    }
+
     func editorInvocations(for plan: UninstallPlan) -> [EditorCLIInvocation] {
         guard let reference = plan.app.editorExtension, plan.appBundle != nil else { return [] }
         return extensionUninstaller.invocations(for: reference)
@@ -35,8 +46,9 @@ extension UninstallExecutor {
             phase.commands = invocations.map(\.displayCommand)
             let uninstaller = extensionUninstaller
             // Off the cooperative pool, and killed if the task is cancelled mid-run.
-            let ok = (try? await ProcessCancellation.run { uninstaller.uninstall(reference) }) ?? false
-            if ok, !pathExists(folder.path) {
+            _ = (try? await ProcessCancellation.run { uninstaller.uninstall(reference) }) ?? false
+            // A false return with the folder already gone still means the editor removed it.
+            if !pathExists(folder.path) {
                 phase.removedPaths.insert(folder.path)
                 phase.results.append(CleanupItemResult(item: folder.toScanResult(), succeeded: true, bytesFreed: folder.size))
             }
@@ -76,7 +88,7 @@ extension UninstallExecutor {
                 safetyLevel: Self.highestSafety(in: batch.items.map(\.item)),
                 confirmationMethod: confirmationMethod,
                 cleanupMethod: batch.method,
-                bytesFreed: batch.items.reduce(0) { $0 + $1.bytesFreed }
+                bytesFreed: CleanupResult(itemResults: batch.items, cleanupMethod: batch.method).totalFreed
             ))
         }
         return true

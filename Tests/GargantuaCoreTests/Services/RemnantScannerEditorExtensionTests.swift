@@ -203,4 +203,23 @@ struct RemnantScannerEditorExtensionTests {
         let plan = scanner(fixture, [cached]).plan(for: extensionApp(fixture, ref: ref), includeAppBundle: false)
         #expect(plan.remnants.map { URL(fileURLWithPath: $0.path).lastPathComponent } == ["ms-vscode.cpptools-1.2.3"])
     }
+
+    @Test("a shared extensions dir plans leftovers from every member's userData dir and keeps them out of the guard")
+    func groupedUserData() throws {
+        let fixture = try FixtureTree()
+        try fixture.makeFile("data/User/globalStorage/pub.name/a.json")
+        try fixture.makeFile("data2/User/globalStorage/pub.name/b.json")
+        let base = reference(fixture, shared: true, others: ["pub.other"])
+        let ref = EditorExtensionReference(
+            editorID: base.editorID, editorName: base.editorName, extensionID: base.extensionID, publisher: "pub",
+            version: "1.0.0", userDataDirectory: base.userDataDirectory, extensionsDirectory: base.extensionsDirectory,
+            editorAppPath: nil, cliName: nil, profileNames: [], sharedWithOtherInstalls: true,
+            otherRegisteredExtensionIDs: ["pub.other"],
+            additionalUserDataDirectories: [fixture.root.appendingPathComponent("data2").path, "relative/dir", "/x/../y"]
+        )
+        let generic = rule("ext_global", templates: ["{editorUserData}/User/globalStorage/{extensionID}"])
+        let plan = scanner(fixture, [generic]).plan(for: extensionApp(fixture, ref: ref))
+        #expect(plan.remnants.count == 2)
+        #expect(plan.remnants.allSatisfy { $0.safety == .review })
+    }
 }

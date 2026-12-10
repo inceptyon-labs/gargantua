@@ -31,9 +31,7 @@ extension SmartUninstallerView {
             if let note = LoginItemsTrashNote.message(for: [result]) {
                 LoginItemsTrashNote(message: note)
             }
-            if let note = result.editorReloadNote {
-                EditorReloadNote(message: note)
-            }
+            ForEach(result.editorNotes, id: \.self) { EditorReloadNote(message: $0) }
             Spacer()
         }
         .padding(GargantuaSpacing.space6)
@@ -74,12 +72,15 @@ extension SmartUninstallerView {
             if let note = LoginItemsTrashNote.message(for: results) {
                 LoginItemsTrashNote(message: note)
             }
-            if let note = results.lazy.compactMap(\.editorReloadNote).first {
-                EditorReloadNote(message: note)
-            }
+            ForEach(Self.distinctEditorNotes(results), id: \.self) { EditorReloadNote(message: $0) }
             Spacer()
         }
         .padding(GargantuaSpacing.space6)
+    }
+
+    static func distinctEditorNotes(_ results: [UninstallExecutionResult]) -> [String] {
+        var seen = Set<String>()
+        return results.flatMap(\.editorNotes).filter { seen.insert($0).inserted }
     }
 
     // MARK: - Accent Helper

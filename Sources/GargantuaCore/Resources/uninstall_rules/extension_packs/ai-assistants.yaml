@@ -28,15 +28,16 @@ remnant_rules:
     category: support_files
     path_templates:
       - "~/.aws/amazonq"
-    safety: review
+    safety: protected
     confidence: 70
-    explanation: Amazon Q chat history, agents and MCP settings. The Amazon Q command-line tool also uses this folder; keep it if you use that.
+    explanation: Amazon Q chat history, agents and MCP settings. The standalone Amazon Q command-line tool shares this folder and Gargantua can't tell whether you use it, so it is kept unless you override.
     source:
       name: Amazon Q
     applies_to:
       extension_ids:
         - amazonwebservices.amazon-q-vscode
         - amazonwebservices.aws-toolkit-vscode
+    regenerates: false
     tags: [extension_pack, ai_assistant]
 
   - id: cline_family_data
@@ -44,9 +45,9 @@ remnant_rules:
     category: support_files
     path_templates:
       - "~/.cline"
-    safety: review
+    safety: protected
     confidence: 70
-    explanation: Cline task history and settings. Other editors and the Cline command-line tool share this folder.
+    explanation: Cline task history and settings. Other editors and the standalone Cline command-line tool share this folder and Gargantua can't tell whether you use them, so it is kept unless you override.
     source:
       name: Cline
     applies_to:
@@ -54,4 +55,5 @@ remnant_rules:
         - saoudrizwan.claude-dev
         - rooveterinaryinc.roo-cline
         - kilocode.kilo-code
+    regenerates: false
     tags: [extension_pack, ai_assistant]

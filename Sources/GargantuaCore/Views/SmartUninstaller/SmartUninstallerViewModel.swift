@@ -81,6 +81,10 @@ public final class SmartUninstallerViewModel {
 
     /// Editor extensions (installed, and leftovers-only) shown in the Extensions scope.
     public internal(set) var extensionItems: [AppInfo] = []
+    /// True while the extension catalog is loading in the background.
+    public internal(set) var extensionsLoading = false
+    /// Loads `extensionItems` after the app list is already published.
+    var extensionLoadTask: Task<Void, Never>?
 
     /// Which list the picker shows. Switching clears the batch selection so
     /// checked rows from the other list can't ride along unseen.
@@ -131,7 +135,7 @@ public final class SmartUninstallerViewModel {
     let appScanner: any AppScanning
     let planner: any UninstallPlanning
     let executor: any UninstallExecuting
-    let extensionCatalog: EditorExtensionCatalog?
+    let extensionCatalog: (any EditorExtensionCataloging)?
     let authorizationProvider: @MainActor @Sendable () -> UninstallAuthorization?
     /// Delay between successful execution and the summary transition. Tunes
     /// how long the EventHorizonConsole stays visible so the spaghettify
@@ -147,7 +151,7 @@ public final class SmartUninstallerViewModel {
         appScanner: any AppScanning,
         planner: any UninstallPlanning,
         executor: any UninstallExecuting,
-        extensionCatalog: EditorExtensionCatalog? = nil,
+        extensionCatalog: (any EditorExtensionCataloging)? = nil,
         authorizationProvider: @escaping @MainActor @Sendable () -> UninstallAuthorization? = { nil },
         pathStream: PathStreamViewModel = PathStreamViewModel(),
         postExecutionLinger: TimeInterval = 0.75

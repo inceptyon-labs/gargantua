@@ -171,7 +171,7 @@ struct EditorExtensionCatalogTests {
         try f.emptyRegistry(code)
         let cache = code.userDataDirectory.appendingPathComponent("CachedExtensionVSIXs", isDirectory: true)
         try f.write("x", to: cache.appendingPathComponent("Pub.Cached-1.2.3"))
-        try f.write("x", to: cache.appendingPathComponent("pub.other-extra-3"))
+        try f.write("x", to: cache.appendingPathComponent("pub.other-extra-3.0.1"))
         let app = try fixtureApp(f)
         let apps = EditorExtensionCatalog(editors: [code], appLocator: { _ in app }).remnantsOnlyCandidates()
         #expect(apps.map(\.bundleID) == ["editor-extension:code:pub.cached", "editor-extension:code:pub.other-extra"])
@@ -218,5 +218,81 @@ struct EditorExtensionCatalogTests {
         #expect(located.count == 1)
         #expect(located.first?.editorExtension?.cliName == "b-cli")
         #expect(located.first?.editorExtension?.inDefaultProfile == true)
+    }
+
+    @Test("a VSIX name only ends the id at a dash followed by a version")
+    func vsixVersionParsing() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        try f.emptyRegistry(code)
+        let cache = code.userDataDirectory.appendingPathComponent("CachedExtensionVSIXs", isDirectory: true)
+        try f.write("x", to: cache.appendingPathComponent("pub.bar-2fa-1.0.0"))
+        let app = try fixtureApp(f)
+        let apps = EditorExtensionCatalog(editors: [code], appLocator: { _ in app }).remnantsOnlyCandidates()
+        #expect(apps.map(\.bundleID) == ["editor-extension:code:pub.bar-2fa"])
+    }
+
+    @Test("grouped editors expose other userData dirs; profiles and default registry follow the located editor")
+    func groupedEditorData() throws {
+        let f = Fixture()
+        let a = f.editor("a", extensions: "shared/ext", cli: "a-cli")
+        let b = f.editor("b", extensions: "shared/ext", cli: "b-cli")
+        try f.install(a, id: "pub.name")
+        for (editor, profile) in [(a, "ProfA"), (b, "ProfB")] {
+            let user = editor.userDataDirectory.appendingPathComponent("User", isDirectory: true)
+            try f.write("{\"userDataProfiles\":[{\"location\":\"p1\",\"name\":\"\(profile)\"}]}",
+                        to: user.appendingPathComponent("globalStorage/storage.json"))
+            try f.write("[{\"identifier\":{\"id\":\"pub.name\"},\"version\":\"1.0.0\",\"relativeLocation\":\"pub.name-1.0.0\"}]", to: user.appendingPathComponent("profiles/p1/extensions.json"))
+        }
+        let catalog = EditorExtensionCatalog(editors: [a, b], appLocator: { URL(fileURLWithPath: "/X/\($0.id).app") })
+        let reference = try #require(catalog.installedExtensions().first?.editorExtension)
+        #expect(reference.userDataDirectory == a.userDataDirectory.path)
+        #expect(reference.additionalUserDataDirectories == [b.userDataDirectory.path])
+        #expect(reference.profileNames == ["ProfA"])
+        #expect(reference.memberAppPaths == ["/X/a.app", "/X/b.app"])
+
+        let onlyB = EditorExtensionCatalog(editors: [a, b], appLocator: { $0.id == "b" ? URL(fileURLWithPath: "/X/b.app") : nil })
+        let bRef = try #require(onlyB.installedExtensions().first?.editorExtension)
+        #expect(bRef.profileNames == ["ProfB"])
+        #expect(bRef.cliName == "b-cli")
+    }
+
+    @Test("refreshed rebuilds installed items without sizing, drops uninstalled ones")
+    func refreshedInstalled() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        try f.install(code, id: "pub.name")
+        let catalog = EditorExtensionCatalog(editors: [code], appLocator: { _ in nil })
+        let original = try #require(catalog.installedExtensions().first)
+        let stale = AppInfo(
+            bundleID: original.bundleID, name: original.name, bundlePath: original.bundlePath,
+            sizeOnDisk: 12345, editorExtension: original.editorExtension
+        )
+        #expect(catalog.refreshed(stale)?.sizeOnDisk == 12345)
+        try f.emptyRegistry(code)
+        #expect(catalog.refreshed(stale) == nil)
+    }
+
+    @Test("refreshed handles remnants-only items: still leftover, became installed, or gone")
+    func refreshedRemnantsOnly() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        try f.emptyRegistry(code)
+        let storage = code.userDataDirectory.appendingPathComponent("User/globalStorage/pub.gone", isDirectory: true)
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        let app = try fixtureApp(f)
+        let catalog = EditorExtensionCatalog(editors: [code], appLocator: { _ in app })
+        let leftover = try #require(catalog.remnantsOnlyCandidates().first)
+
+        let same = try #require(catalog.refreshed(leftover))
+        #expect(same.isRemnantsOnly && same.bundleID == leftover.bundleID)
+
+        try f.install(code, id: "pub.gone")
+        let installed = try #require(catalog.refreshed(leftover))
+        #expect(!installed.isRemnantsOnly)
+
+        try f.emptyRegistry(code)
+        try FileManager.default.removeItem(at: storage)
+        #expect(catalog.refreshed(leftover) == nil)
     }
 }

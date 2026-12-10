@@ -53,6 +53,7 @@ struct UninstallPlanReviewView: View {
                 footer()
             }
             .task(id: plan.id) {
+                extensionPreview = EditorExtensionPlanPreview()
                 guard plan.app.isEditorExtension else { return }
                 extensionPreview = await Task.detached { EditorExtensionPlanPreview.compute(for: plan) }.value
             }

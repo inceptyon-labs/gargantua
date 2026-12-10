@@ -1,7 +1,16 @@
 import Foundation
 
+/// What the Smart Uninstaller needs from an editor extension catalog.
+public protocol EditorExtensionCataloging: Sendable {
+    func installedExtensions() -> [AppInfo]
+    func remnantsOnlyCandidates() -> [AppInfo]
+    /// Re-reads the registries and rebuilds `app`'s reference without sizing folders.
+    /// nil when the extension is gone and has no leftovers.
+    func refreshed(_ app: AppInfo) -> AppInfo?
+}
+
 /// Lists VS Code-family editor extensions as Smart Uninstaller items.
-public struct EditorExtensionCatalog: Sendable {
+public struct EditorExtensionCatalog: EditorExtensionCataloging {
     private let editors: [EditorDefinition]
     private let inventory: EditorExtensionInventory
     private let appLocator: @Sendable (EditorDefinition) -> URL?
@@ -35,34 +44,50 @@ public struct EditorExtensionCatalog: Sendable {
     public func installedExtensions() -> [AppInfo] {
         let (groups, complete) = loadGroups()
         var result: [AppInfo] = []
-        for (index, group) in groups.enumerated() {
-            let snapshot = group.snapshot
-            for id in snapshot.registeredIDs.keys.sorted() {
-                guard EditorExtensionReference.isValidExtensionID(id),
-                      let folder = Self.bestFolder(for: id, in: snapshot) else { continue }
-                let others = groups.enumerated().filter { $0.offset != index }
-                let reference = makeReference(
-                    id: id,
-                    group: group,
-                    version: folder.version,
-                    shared: others.contains { $0.element.snapshot.registeredIDs[id] != nil },
-                    allGroups: groups,
-                    inventoryComplete: complete
-                )
-                result.append(AppInfo(
-                    bundleID: "editor-extension:\(reference.editorID):\(id)",
-                    name: folder.displayName,
-                    shortVersion: folder.version,
-                    bundlePath: folder.url.path,
-                    lastUsedDate: Self.accessDate(of: folder.url),
-                    isRunning: false,
-                    isSystemApp: false,
-                    sizeOnDisk: DirectorySizeScanner.directorySize(at: folder.url.path).totalSize,
-                    editorExtension: reference
-                ))
+        for index in groups.indices {
+            for id in groups[index].snapshot.registeredIDs.keys.sorted() {
+                if let item = installedItem(id: id, index: index, groups: groups, complete: complete, size: nil) {
+                    result.append(item)
+                }
             }
         }
         return result
+    }
+
+    public func refreshed(_ app: AppInfo) -> AppInfo? {
+        guard let reference = app.editorExtension else { return app }
+        let id = reference.extensionID
+        let (groups, complete) = loadGroups()
+        let matches = groups.indices.filter { groups[$0].snapshot.registeredIDs[id] != nil }
+        let index = matches.first { groups[$0].editors[0].id == reference.editorID } ?? matches.first
+        if let index,
+           let item = installedItem(id: id, index: index, groups: groups, complete: complete, size: app.sizeOnDisk ?? 0) {
+            return item
+        }
+        guard app.isRemnantsOnly else { return nil }
+        return remnantsOnlyCandidates().first { $0.bundleID == app.bundleID }
+    }
+
+    /// `size` nil measures the folder; pass a value to skip the directory walk.
+    private func installedItem(id: String, index: Int, groups: [Group], complete: Bool, size: Int64?) -> AppInfo? {
+        let group = groups[index]
+        guard EditorExtensionReference.isValidExtensionID(id),
+              let folder = Self.bestFolder(for: id, in: group.snapshot) else { return nil }
+        let shared = groups.enumerated().contains { $0.offset != index && $0.element.snapshot.registeredIDs[id] != nil }
+        let reference = makeReference(
+            id: id, group: group, version: folder.version, shared: shared, allGroups: groups, inventoryComplete: complete
+        )
+        return AppInfo(
+            bundleID: "editor-extension:\(reference.editorID):\(id)",
+            name: folder.displayName,
+            shortVersion: folder.version,
+            bundlePath: folder.url.path,
+            lastUsedDate: Self.accessDate(of: folder.url),
+            isRunning: false,
+            isSystemApp: false,
+            sizeOnDisk: size ?? DirectorySizeScanner.directorySize(at: folder.url.path).totalSize,
+            editorExtension: reference
+        )
     }
 
     /// Ids not registered anywhere and not built into the editor app that still have
@@ -158,9 +183,14 @@ private extension EditorExtensionCatalog {
         var others = Set<String>()
         for other in allGroups { others.formUnion(other.snapshot.registeredIDs.keys) }
         others.remove(id)
-        var profiles: [String] = []
-        for editor in group.editors {
-            for name in Self.profileNames(for: id, editor: editor) where !profiles.contains(name) { profiles.append(name) }
+        // Profiles and the default registry come from the editor whose CLI will run.
+        let profiles = Self.profileNames(for: id, editor: cliEditor)
+        let memberApps = group.editors.compactMap { appLocator($0)?.path }
+        let primaryData = first.userDataDirectory.path
+        var additionalData: [String] = []
+        for editor in group.editors.dropFirst() {
+            let path = editor.userDataDirectory.path
+            if path != primaryData, !additionalData.contains(path) { additionalData.append(path) }
         }
         let cli = cliEditor.cliName.isEmpty ? nil : cliEditor.cliName
         return EditorExtensionReference(
@@ -177,7 +207,9 @@ private extension EditorExtensionCatalog {
             sharedWithOtherInstalls: shared,
             otherRegisteredExtensionIDs: others,
             inventoryComplete: inventoryComplete,
-            inDefaultProfile: Self.defaultRegistryIDs(of: first).contains(id)
+            inDefaultProfile: Self.defaultRegistryIDs(of: cliEditor).contains(id),
+            additionalUserDataDirectories: additionalData,
+            memberAppPaths: memberApps
         )
     }
 
@@ -226,9 +258,10 @@ private extension EditorExtensionCatalog {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
         var ids = Set<String>()
         for name in names.map({ $0.lowercased() }) where !name.hasPrefix(".") {
+            // The id ends at the first "-" that is followed by a version like "1.2".
             let chars = Array(name)
-            guard let cut = chars.indices.dropLast().first(where: { chars[$0] == "-" && chars[$0 + 1].isASCII && chars[$0 + 1].isNumber })
-            else { continue }
+            let cuts = chars.indices.filter { chars[$0] == "-" }
+            guard let cut = cuts.first(where: { Self.startsWithVersion(String(chars[($0 + 1)...])) }) else { continue }
             let id = String(chars[..<cut])
             if id.contains("."), !id.hasPrefix(".") { ids.insert(id) }
         }
@@ -249,6 +282,10 @@ private extension EditorExtensionCatalog {
             ids.insert("\(publisher).\(name)".lowercased())
         }
         return ids
+    }
+
+    static func startsWithVersion(_ text: String) -> Bool {
+        text.range(of: "^[0-9]+\\.[0-9]+", options: .regularExpression) != nil
     }
 
     static func isDirectory(_ url: URL) -> Bool {

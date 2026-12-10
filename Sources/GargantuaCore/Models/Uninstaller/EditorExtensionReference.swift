@@ -27,6 +27,10 @@ public struct EditorExtensionReference: Codable, Sendable, Equatable {
     public let inventoryComplete: Bool
     /// The default profile's registry lists this id (so the CLI runs without `--profile`).
     public let inDefaultProfile: Bool
+    /// User-data directories of the other editors sharing this extensions folder.
+    public let additionalUserDataDirectories: [String]
+    /// Every located editor `.app` in the group (the reload check runs against all of them).
+    public let memberAppPaths: [String]
 
     private static let idPattern = try? NSRegularExpression(pattern: "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9._-]*$")
 
@@ -51,7 +55,9 @@ public struct EditorExtensionReference: Codable, Sendable, Equatable {
         sharedWithOtherInstalls: Bool,
         otherRegisteredExtensionIDs: Set<String>,
         inventoryComplete: Bool = true,
-        inDefaultProfile: Bool = true
+        inDefaultProfile: Bool = true,
+        additionalUserDataDirectories: [String] = [],
+        memberAppPaths: [String] = []
     ) {
         self.editorID = editorID
         self.editorName = editorName
@@ -67,5 +73,7 @@ public struct EditorExtensionReference: Codable, Sendable, Equatable {
         self.otherRegisteredExtensionIDs = otherRegisteredExtensionIDs
         self.inventoryComplete = inventoryComplete
         self.inDefaultProfile = inDefaultProfile
+        self.additionalUserDataDirectories = additionalUserDataDirectories
+        self.memberAppPaths = memberAppPaths
     }
 }

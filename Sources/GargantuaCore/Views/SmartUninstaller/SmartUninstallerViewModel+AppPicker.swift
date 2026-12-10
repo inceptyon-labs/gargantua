@@ -61,32 +61,48 @@ extension SmartUninstallerViewModel {
 
     // MARK: - App loading
 
-    /// Load the installed-app list and transition into the picker.
+    /// Load the installed-app list and transition into the picker. Editor
+    /// extensions load afterwards in the background so they never delay the apps.
     public func loadApps() async {
         pathStream.clear()
         phase = .loadingApps
+        extensionLoadTask?.cancel()
+        extensionLoadTask = nil
+        extensionItems = []
+        extensionsLoading = false
         let scanner = observing(appScanner)
-        async let extensions = loadExtensionItems()
         let loaded = await scanner.scanApps()
-        let loadedExtensions = await extensions
         // If the user severed the tether mid-scan, severTether() has already
         // routed the phase — don't pivot to .pickingApp on top of it.
         guard !Task.isCancelled else { return }
         apps = loaded
-        extensionItems = loadedExtensions
         // Drop any checked bundle IDs that didn't survive the rescan so the
         // batch bar can't quietly omit them later — `startBatchUninstall`
         // filters by `apps.contains`, so without this prune a stale ID would
         // count toward the bar but never actually run.
-        let validBundleIDs = Set((loaded + loadedExtensions).map(\.bundleID))
-        multiSelected = multiSelected.intersection(validBundleIDs)
+        multiSelected = multiSelected.intersection(Set(loaded.map(\.bundleID)))
         phase = .pickingApp
         startBackgroundCategoryCountScan()
+        startExtensionLoad()
+    }
+
+    private func startExtensionLoad() {
+        guard extensionCatalog != nil else { return }
+        extensionsLoading = true
+        extensionLoadTask = Task { [weak self] in
+            guard let self else { return }
+            let items = await loadExtensionItems()
+            guard !Task.isCancelled else { return }
+            extensionItems = items
+            extensionsLoading = false
+            multiSelected = multiSelected.intersection(Set((apps + items).map(\.bundleID)))
+            startBackgroundCategoryCountScan()
+        }
     }
 
     /// Installed editor extensions plus leftovers-only candidates whose plan
     /// finds something. Filesystem work, so it runs off the main actor.
-    private func loadExtensionItems() async -> [AppInfo] {
+    func loadExtensionItems() async -> [AppInfo] {
         guard let catalog = extensionCatalog else { return [] }
         let planner = self.planner
         return await Task.detached {
@@ -96,6 +112,21 @@ extension SmartUninstallerViewModel {
             }
             return installed + leftovers
         }.value
+    }
+
+    /// Re-reads the extension's registries right before planning so a stale
+    /// picker row can't plan against a reference that has since changed.
+    /// Non-extension items pass through; nil means the extension is gone.
+    func refreshedForPlanning(_ app: AppInfo) async -> AppInfo? {
+        guard app.isEditorExtension, let catalog = extensionCatalog else { return app }
+        return await Task.detached { catalog.refreshed(app) }.value
+    }
+
+    /// Drops a picker row that no longer exists.
+    func removeVanishedItem(_ app: AppInfo) {
+        extensionItems.removeAll { $0.bundleID == app.bundleID }
+        multiSelected.remove(app.bundleID)
+        categoryCounts.removeValue(forKey: app.bundleID)
     }
 
     /// Re-run the installed-app enumeration without resetting selections.
@@ -152,7 +183,7 @@ extension SmartUninstallerViewModel {
     /// this to invite the user to flip the toggle when their search would
     /// have hit something.
     public var hiddenSystemMatchCount: Int {
-        guard !showSystemApps, !query.isEmpty else { return 0 }
+        guard scope == .apps, !showSystemApps, !query.isEmpty else { return 0 }
         let needle = query.lowercased()
         return apps.reduce(into: 0) { count, app in
             guard app.isSystemApp else { return }
@@ -175,7 +206,7 @@ extension SmartUninstallerViewModel {
         categoryCountTask = nil
         // Snapshot the apps list and planner so the detached task doesn't
         // observe later mutations.
-        let snapshot = apps + extensionItems
+        let snapshot = (apps + extensionItems).filter { categoryCounts[$0.bundleID] == nil }
         let planner = self.planner
         let weakSelf = WeakHolder(self)
         // Counts arrive one per app; apply them in batches so the picker

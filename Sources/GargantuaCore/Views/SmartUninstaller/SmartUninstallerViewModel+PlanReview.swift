@@ -65,6 +65,13 @@ extension SmartUninstallerViewModel {
     public func selectApp(_ app: AppInfo) async {
         pathStream.clear()
         phase = .scanning(app)
+        guard let app = await refreshedForPlanning(app) else {
+            // The extension was removed since the list loaded: drop the row.
+            guard !Task.isCancelled else { return }
+            removeVanishedItem(app)
+            phase = .pickingApp
+            return
+        }
         let planner = observing(self.planner)
         let plan = await Task.detached { planner.plan(for: app, includeAppBundle: true) }.value
         // Sever Tether routed elsewhere — don't surface the plan we just
