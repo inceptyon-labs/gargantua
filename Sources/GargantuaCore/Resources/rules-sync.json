@@ -2,11 +2,11 @@
   "$comment": "Records which gargantua-rules commit the bundled rule snapshot was reconciled against. Maintained by Scripts/sync-rules.sh \u2014 do not hand-edit. localOnly = rule files authored in this repo, absent upstream, preserved by sync. pendingFromUpstream = maintainer-managed files never auto-overwritten by sync, held divergent in either direction (upstream ahead and not yet reviewed in, or bundle ahead and not yet backflowed).",
   "upstream": "https://github.com/inceptyon-labs/gargantua-rules",
   "ref": "main",
-  "commit": "532829b16cbbc3fca1f6c2ba518f625e1aba43bb",
-  "syncedAt": "2026-11-16",
+  "commit": "76a55375fd5749960025b49c10555d12b970466e",
+  "syncedAt": "2026-12-09",
   "bundledRuleCounts": {
     "cleanup": 319,
-    "uninstall": 91,
+    "uninstall": 97,
     "command": 5,
     "updates": 5
   },
