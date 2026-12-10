@@ -187,4 +187,36 @@ struct EditorExtensionCatalogTests {
         }).installedExtensions().first)
         #expect(app.editorExtension?.editorAppPath == "/X/code.app")
     }
+
+    @Test("a corrupt registry makes inventory incomplete and suppresses remnants-only")
+    func corruptRegistry() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        let other = f.editor("other")
+        try f.install(code, id: "pub.name")
+        try f.write("not json", to: other.extensionsDirectory.appendingPathComponent("extensions.json"))
+        let cache = code.userDataDirectory.appendingPathComponent("CachedExtensionVSIXs", isDirectory: true)
+        try f.write("x", to: cache.appendingPathComponent("pub.cached-1.2.3"))
+        let app = try fixtureApp(f)
+        let catalog = EditorExtensionCatalog(editors: [code, other], appLocator: { _ in app })
+        #expect(catalog.remnantsOnlyCandidates().isEmpty)
+        let installed = catalog.installedExtensions()
+        #expect(installed.count == 1)
+        #expect(installed.first?.editorExtension?.inventoryComplete == false)
+    }
+
+    @Test("invalid ids are skipped and cliName follows the located editor")
+    func invalidAndCLI() throws {
+        let f = Fixture()
+        let shared = "shared/ext"
+        let a = f.editor("a", extensions: shared, cli: "a-cli")
+        let b = f.editor("b", extensions: shared, cli: "b-cli")
+        try f.install(a, id: "pub.name")
+        try f.install(a, id: "bad..id")
+        let located = EditorExtensionCatalog(editors: [a, b], appLocator: { $0.id == "b" ? URL(fileURLWithPath: "/X/b.app") : nil })
+            .installedExtensions()
+        #expect(located.count == 1)
+        #expect(located.first?.editorExtension?.cliName == "b-cli")
+        #expect(located.first?.editorExtension?.inDefaultProfile == true)
+    }
 }

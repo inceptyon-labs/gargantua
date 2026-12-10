@@ -23,6 +23,19 @@ public struct EditorExtensionReference: Codable, Sendable, Equatable {
     public let sharedWithOtherInstalls: Bool
     /// Every id registered in any editor group, minus this one (used by the shared-data guard).
     public let otherRegisteredExtensionIDs: Set<String>
+    /// False when some editor's registry couldn't be read, so `otherRegisteredExtensionIDs` may be incomplete.
+    public let inventoryComplete: Bool
+    /// The default profile's registry lists this id (so the CLI runs without `--profile`).
+    public let inDefaultProfile: Bool
+
+    private static let idPattern = try? NSRegularExpression(pattern: "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9._-]*$")
+
+    /// Lowercased `publisher.name` with no path separators, wildcards or `..`.
+    public static func isValidExtensionID(_ id: String) -> Bool {
+        guard !id.contains(".."), let idPattern else { return false }
+        let range = NSRange(id.startIndex..., in: id)
+        return idPattern.firstMatch(in: id, range: range) != nil
+    }
 
     public init(
         editorID: String,
@@ -36,7 +49,9 @@ public struct EditorExtensionReference: Codable, Sendable, Equatable {
         cliName: String?,
         profileNames: [String],
         sharedWithOtherInstalls: Bool,
-        otherRegisteredExtensionIDs: Set<String>
+        otherRegisteredExtensionIDs: Set<String>,
+        inventoryComplete: Bool = true,
+        inDefaultProfile: Bool = true
     ) {
         self.editorID = editorID
         self.editorName = editorName
@@ -50,5 +65,7 @@ public struct EditorExtensionReference: Codable, Sendable, Equatable {
         self.profileNames = profileNames
         self.sharedWithOtherInstalls = sharedWithOtherInstalls
         self.otherRegisteredExtensionIDs = otherRegisteredExtensionIDs
+        self.inventoryComplete = inventoryComplete
+        self.inDefaultProfile = inDefaultProfile
     }
 }

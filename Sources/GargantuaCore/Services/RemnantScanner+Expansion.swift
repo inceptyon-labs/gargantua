@@ -97,7 +97,8 @@ extension RemnantScanner {
         guard let reference else { return templates }
         return templates.compactMap { candidate in
             guard extensionTokens.contains(where: candidate.contains) else { return candidate }
-            guard let id = safeVariant(reference.extensionID),
+            guard EditorExtensionReference.isValidExtensionID(reference.extensionID),
+                  let id = safeVariant(reference.extensionID),
                   !pathContainsParentTraversal(reference.userDataDirectory),
                   !pathContainsParentTraversal(reference.extensionsDirectory) else { return nil }
             return candidate

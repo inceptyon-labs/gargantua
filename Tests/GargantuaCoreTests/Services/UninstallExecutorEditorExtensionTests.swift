@@ -149,4 +149,29 @@ struct UninstallExecutorEditorExtensionTests {
         let idle = try await Self.run(Harness(), plan: Self.plan(), editorRunning: false)
         #expect(idle.editorReloadNote == nil)
     }
+
+    @Test("a cancelled task skips process termination and the CLI")
+    @MainActor
+    func cancelledSkips() async throws {
+        let h = Harness()
+        let task = Task { @MainActor in
+            while !Task.isCancelled { await Task.yield() }
+            return try? await Self.run(h, plan: Self.plan(), folderExists: { _ in true })
+        }
+        task.cancel()
+        _ = await task.value
+        #expect(h.terminator.calls.isEmpty)
+        #expect(h.uninstaller.uninstallCalls == 0)
+    }
+
+    @Test("a folder removed by the CLI is audited as tool-native, not trash")
+    @MainActor
+    func cliRemovalAudit() async throws {
+        let h = Harness()
+        let result = try await Self.run(h, plan: Self.plan(), folderExists: { $0 != Self.folderPath })
+        #expect(result.cleanupResult.itemResults.contains { $0.item.path == Self.folderPath && $0.succeeded && $0.trashURL == nil })
+        let methods = h.audit.entries.map(\.cleanupMethod)
+        #expect(methods.contains(.toolNative))
+        #expect(h.audit.entries.filter { $0.cleanupMethod == .trash }.allSatisfy { !$0.files.map(\.path).contains(Self.folderPath) })
+    }
 }

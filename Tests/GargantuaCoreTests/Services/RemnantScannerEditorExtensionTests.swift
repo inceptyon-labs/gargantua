@@ -9,14 +9,16 @@ struct RemnantScannerEditorExtensionTests {
         _ fixture: FixtureTree,
         id: String = "pub.name",
         shared: Bool = false,
-        others: Set<String> = []
+        others: Set<String> = [],
+        complete: Bool = true
     ) -> EditorExtensionReference {
         EditorExtensionReference(
             editorID: "code", editorName: "VS Code", extensionID: id, publisher: "pub", version: "1.0.0",
             userDataDirectory: fixture.root.appendingPathComponent("data").path,
             extensionsDirectory: fixture.root.appendingPathComponent("ext").path,
             editorAppPath: nil, cliName: nil, profileNames: [],
-            sharedWithOtherInstalls: shared, otherRegisteredExtensionIDs: others
+            sharedWithOtherInstalls: shared, otherRegisteredExtensionIDs: others,
+            inventoryComplete: complete
         )
     }
 
@@ -156,5 +158,49 @@ struct RemnantScannerEditorExtensionTests {
         let url = try #require(Bundle.module.url(forResource: "uninstall_rules", withExtension: nil))
         let ids = Set(try RemnantRuleLoader().loadRules(from: url).rules.map(\.id))
         #expect(ids.isSuperset(of: ["ext_global_storage", "amazon_q_language_servers", "cline_family_data"]))
+    }
+
+    @Test("shared-data guard protects external paths when the inventory is incomplete")
+    func incompleteInventoryGuard() throws {
+        let fixture = try FixtureTree()
+        let external = try fixture.makeDir("home/.tool")
+        try fixture.makeFile("home/.tool/a.txt")
+        let outside = rule("outside", templates: [external.path], extensionIDs: ["pub.x"])
+        let ref = reference(fixture, id: "pub.x", complete: false)
+        let plan = scanner(fixture, [outside]).plan(for: extensionApp(fixture, ref: ref), includeAppBundle: false)
+        let item = try #require(plan.remnants.first)
+        #expect(item.safety == .protected_)
+        #expect(item.explanation.contains("couldn't read every editor's extension list"))
+    }
+
+    @Test("a rule with extension_ids but no extension_pack tag never applies to an app")
+    func untaggedExtensionRuleNotForApps() throws {
+        let fixture = try FixtureTree()
+        let support = try fixture.makeDir("Library/Application Support/Chrome")
+        try fixture.makeFile("Library/Application Support/Chrome/a.txt")
+        let scoped = rule("scoped", templates: [support.path], tags: ["generic"], extensionIDs: ["pub.x"])
+        #expect(!(scoped.appliesTo?.matches(bundleID: chromeApp().bundleID) ?? true))
+        let plan = scanner(fixture, [scoped]).plan(for: chromeApp(), includeAppBundle: false)
+        #expect(plan.remnants.isEmpty)
+    }
+
+    @Test("invalid extension ids expand to nothing")
+    func invalidIDsExpandNothing() throws {
+        let fixture = try FixtureTree()
+        for id in ["*.*", "-x.y", "a..b", "pub/x.y"] {
+            let ref = reference(fixture, id: id)
+            #expect(RemnantScanner.expandAll(template: "{editorUserData}/{extensionID}", for: extensionApp(fixture, ref: ref)).isEmpty)
+        }
+    }
+
+    @Test("cached VSIX template does not match a longer extension id")
+    func cachedVSIXPattern() throws {
+        let fixture = try FixtureTree()
+        try fixture.makeFile("data/CachedExtensionVSIXs/ms-vscode.cpptools-1.2.3")
+        try fixture.makeFile("data/CachedExtensionVSIXs/ms-vscode.cpptools-themes-2.0.0")
+        let cached = rule("cached", templates: ["{editorUserData}/CachedExtensionVSIXs/{extensionID}-[0-9]*"])
+        let ref = reference(fixture, id: "ms-vscode.cpptools")
+        let plan = scanner(fixture, [cached]).plan(for: extensionApp(fixture, ref: ref), includeAppBundle: false)
+        #expect(plan.remnants.map { URL(fileURLWithPath: $0.path).lastPathComponent } == ["ms-vscode.cpptools-1.2.3"])
     }
 }

@@ -33,7 +33,7 @@ remnant_rules:
     name: Cached extension packages
     category: caches
     path_templates:
-      - "{editorUserData}/CachedExtensionVSIXs/{extensionID}-*"
+      - "{editorUserData}/CachedExtensionVSIXs/{extensionID}-[0-9]*"
     safety: safe
     confidence: 95
     explanation: Downloaded install packages the editor keeps for this extension.

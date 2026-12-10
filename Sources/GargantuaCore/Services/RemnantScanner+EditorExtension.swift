@@ -5,12 +5,12 @@ extension RemnantScanner {
     static let sharedDataGuardTag = "shared_data_guard"
 
     static func isExtensionRule(_ rule: RemnantRule) -> Bool {
-        rule.tags.contains(extensionRuleTag)
+        rule.tags.contains(extensionRuleTag) || !(rule.appliesTo?.extensionIDs.isEmpty ?? true)
     }
 
     /// Extension rules naming specific ids behave like app packs: they run first and reserve their paths.
     static func isScopedExtensionRule(_ rule: RemnantRule) -> Bool {
-        isExtensionRule(rule) && !(rule.appliesTo?.extensionIDs.isEmpty ?? true)
+        !(rule.appliesTo?.extensionIDs.isEmpty ?? true)
     }
 
     /// Whether `rule` may run for `app`: apps never use extension rules; extension items use only them.
@@ -32,10 +32,14 @@ extension RemnantScanner {
         let siblings = Set((rule.appliesTo?.extensionIDs ?? []).filter { $0 != reference.extensionID })
         let usedElsewhere = reference.sharedWithOtherInstalls
             || !siblings.isDisjoint(with: reference.otherRegisteredExtensionIDs)
-        guard usedElsewhere else { return items }
         let roots = [reference.userDataDirectory, reference.extensionsDirectory]
         return items.map { item in
-            guard !roots.contains(where: { isPath(item.path, under: $0) }) else { return item }
+            let outside = !roots.contains(where: { isPath(item.path, under: $0) })
+            let incomplete = outside && !reference.inventoryComplete
+            guard outside, usedElsewhere || incomplete else { return item }
+            let note = usedElsewhere
+                ? " Kept: another installed extension or editor still uses this data."
+                : " Kept: Gargantua couldn't read every editor's extension list, so another editor may still use this data."
             return RemnantItem(
                 id: item.id,
                 appBundleID: item.appBundleID,
@@ -44,7 +48,7 @@ extension RemnantScanner {
                 size: item.size,
                 safety: .protected_,
                 confidence: item.confidence,
-                explanation: item.explanation + " Kept: another installed extension or editor still uses this data.",
+                explanation: item.explanation + note,
                 source: item.source,
                 ruleID: item.ruleID,
                 lastAccessed: item.lastAccessed,

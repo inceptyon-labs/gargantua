@@ -383,6 +383,8 @@ public struct PathExpander: Sendable {
     /// must suffix-match, `foo*bar` must prefix `foo` and suffix `bar`.
     static func fnmatch(pattern: String, name: String) -> Bool {
         if pattern == "*" { return true }
+        // `[0-9]` digit classes (used by the extension rules) go to the system matcher.
+        if pattern.contains("[0-9]") { return Darwin.fnmatch(pattern, name, 0) == 0 }
         let parts = pattern.split(separator: "*", omittingEmptySubsequences: false).map(String.init)
         if parts.count == 1 {
             return pattern == name

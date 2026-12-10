@@ -8,7 +8,7 @@ struct EditorExtensionPlanPreview: Sendable, Equatable {
     /// Computed off the main actor: walks the process table and stats the editor CLI.
     static func compute(for plan: UninstallPlan) -> EditorExtensionPlanPreview {
         guard let reference = plan.app.editorExtension else { return EditorExtensionPlanPreview() }
-        let samples = DefaultPathProcessTerminator().processes(under: plan.allItems.map(\.path))
+        let samples = DefaultPathProcessTerminator().processes(under: plan.actionableItems.map(\.path))
         let names = Set(samples.map { sample in
             sample.executablePath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? sample.command
         })

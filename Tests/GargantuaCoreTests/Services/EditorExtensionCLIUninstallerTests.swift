@@ -18,13 +18,16 @@ struct EditorExtensionCLIUninstallerTests {
     static func reference(
         appPath: String? = "/Applications/Visual Studio Code.app",
         cli: String? = "code",
-        profiles: [String] = []
+        profiles: [String] = [],
+        id: String = "amazonwebservices.amazon-q-vscode",
+        inDefaultProfile: Bool = true
     ) -> EditorExtensionReference {
         EditorExtensionReference(
-            editorID: "vscode", editorName: "VS Code", extensionID: "amazonwebservices.amazon-q-vscode",
+            editorID: "vscode", editorName: "VS Code", extensionID: id,
             publisher: "amazonwebservices", version: "1.0.0", userDataDirectory: "/u", extensionsDirectory: "/e",
             editorAppPath: appPath, cliName: cli, profileNames: profiles,
-            sharedWithOtherInstalls: false, otherRegisteredExtensionIDs: []
+            sharedWithOtherInstalls: false, otherRegisteredExtensionIDs: [],
+            inDefaultProfile: inDefaultProfile
         )
     }
 
@@ -62,5 +65,24 @@ struct EditorExtensionCLIUninstallerTests {
     @Test("a runner error fails the uninstall")
     func runnerThrows() {
         #expect(!uninstaller(runner: StubRunner(shouldThrow: true)).uninstall(Self.reference()))
+    }
+
+    @Test("invalid ids and dash-prefixed profiles produce no invocations")
+    func invalidInput() {
+        for id in ["*.*", "-x.y", "a..b", "pub/x.y"] {
+            #expect(!EditorExtensionReference.isValidExtensionID(id))
+            #expect(uninstaller().invocations(for: Self.reference(id: id)).isEmpty)
+        }
+        #expect(EditorExtensionReference.isValidExtensionID("ms-vscode.cpptools"))
+        let list = uninstaller().invocations(for: Self.reference(profiles: ["-evil", "Work"]))
+        #expect(list.count == 2)
+        #expect(list.last?.arguments.suffix(2) == ["--profile", "Work"])
+    }
+
+    @Test("default-profile command runs only when the default registry lists the id")
+    func defaultProfileOnly() {
+        let list = uninstaller().invocations(for: Self.reference(profiles: ["Work"], inDefaultProfile: false))
+        #expect(list.map(\.arguments.count) == [4])
+        #expect(!uninstaller().uninstall(Self.reference(inDefaultProfile: false)))
     }
 }

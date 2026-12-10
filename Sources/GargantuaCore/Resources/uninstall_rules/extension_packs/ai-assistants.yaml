@@ -46,7 +46,7 @@ remnant_rules:
       - "~/.cline"
     safety: review
     confidence: 70
-    explanation: Cline task history and settings.
+    explanation: Cline task history and settings. Other editors and the Cline command-line tool share this folder.
     source:
       name: Cline
     applies_to:

@@ -33,19 +33,21 @@ public struct EditorExtensionCatalog: Sendable {
 
     /// One AppInfo per registered extension per editor group.
     public func installedExtensions() -> [AppInfo] {
-        let groups = loadGroups()
+        let (groups, complete) = loadGroups()
         var result: [AppInfo] = []
         for (index, group) in groups.enumerated() {
             let snapshot = group.snapshot
             for id in snapshot.registeredIDs.keys.sorted() {
-                guard let folder = Self.bestFolder(for: id, in: snapshot) else { continue }
+                guard EditorExtensionReference.isValidExtensionID(id),
+                      let folder = Self.bestFolder(for: id, in: snapshot) else { continue }
                 let others = groups.enumerated().filter { $0.offset != index }
                 let reference = makeReference(
                     id: id,
                     group: group,
                     version: folder.version,
                     shared: others.contains { $0.element.snapshot.registeredIDs[id] != nil },
-                    allGroups: groups
+                    allGroups: groups,
+                    inventoryComplete: complete
                 )
                 result.append(AppInfo(
                     bundleID: "editor-extension:\(reference.editorID):\(id)",
@@ -67,7 +69,8 @@ public struct EditorExtensionCatalog: Sendable {
     /// id-specific data: a globalStorage folder or a cached VSIX. Groups whose editor
     /// app can't be located are skipped, since their built-in extensions are unknown.
     public func remnantsOnlyCandidates() -> [AppInfo] {
-        let groups = loadGroups()
+        let (groups, complete) = loadGroups()
+        guard complete else { return [] }
         var registered = Set(groups.flatMap { $0.snapshot.registeredIDs.keys })
         var eligible: [Group] = []
         for group in groups {
@@ -81,7 +84,8 @@ public struct EditorExtensionCatalog: Sendable {
         for group in eligible {
             for editor in group.editors {
                 for id in Self.globalStorageIDs(of: editor) + Self.cachedVSIXIDs(of: editor) {
-                    guard !registered.contains(id), owner[id] == nil else { continue }
+                    guard EditorExtensionReference.isValidExtensionID(id),
+                          !registered.contains(id), owner[id] == nil else { continue }
                     owner[id] = group
                     ordered.append(id)
                 }
@@ -89,7 +93,9 @@ public struct EditorExtensionCatalog: Sendable {
         }
         return ordered.compactMap { id in
             guard let group = owner[id] else { return nil }
-            let reference = makeReference(id: id, group: group, version: nil, shared: false, allGroups: groups)
+            let reference = makeReference(
+                id: id, group: group, version: nil, shared: false, allGroups: groups, inventoryComplete: complete
+            )
             return AppInfo(
                 bundleID: "editor-extension:\(reference.editorID):\(id)",
                 name: id,
@@ -106,7 +112,8 @@ private struct Group {
 }
 
 private extension EditorExtensionCatalog {
-    func loadGroups() -> [Group] {
+    /// `complete` is false when an editor's extensions directory exists but its registries couldn't be read.
+    func loadGroups() -> (groups: [Group], complete: Bool) {
         var order: [String] = []
         var members: [String: [(EditorDefinition, EditorExtensionSnapshot?)]] = [:]
         for editor in editors {
@@ -114,14 +121,19 @@ private extension EditorExtensionCatalog {
             if members[key] == nil { order.append(key) }
             members[key, default: []].append((editor, inventory.snapshot(for: editor)))
         }
-        return order.compactMap { key in
+        var complete = true
+        let groups: [Group] = order.compactMap { key in
             let list = members[key] ?? []
             let snapshots = list.compactMap(\.1)
             guard snapshots.count == list.count,
                   let snapshot = list.count == 1 ? snapshots.first : EditorExtensionSnapshot.merged(snapshots)
-            else { return nil }
+            else {
+                if list.contains(where: { Self.isDirectory($0.0.extensionsDirectory) }) { complete = false }
+                return nil
+            }
             return Group(editors: list.map(\.0), snapshot: snapshot)
         }
+        return (groups, complete)
     }
 
     static func bestFolder(for id: String, in snapshot: EditorExtensionSnapshot) -> EditorExtensionFolder? {
@@ -130,15 +142,19 @@ private extension EditorExtensionCatalog {
             .max { StaleVersionIdentifier($0.version) < StaleVersionIdentifier($1.version) }
     }
 
+    // swiftlint:disable:next function_parameter_count
     func makeReference(
         id: String,
         group: Group,
         version: String?,
         shared: Bool,
-        allGroups: [Group]
+        allGroups: [Group],
+        inventoryComplete: Bool
     ) -> EditorExtensionReference {
         let first = group.editors[0]
-        let appURL = group.editors.lazy.compactMap { appLocator($0) }.first
+        let located = group.editors.lazy.compactMap { editor in appLocator(editor).map { (editor, $0) } }.first
+        let appURL = located?.1
+        let cliEditor = located?.0 ?? first
         var others = Set<String>()
         for other in allGroups { others.formUnion(other.snapshot.registeredIDs.keys) }
         others.remove(id)
@@ -146,7 +162,7 @@ private extension EditorExtensionCatalog {
         for editor in group.editors {
             for name in Self.profileNames(for: id, editor: editor) where !profiles.contains(name) { profiles.append(name) }
         }
-        let cli = first.cliName.isEmpty ? nil : first.cliName
+        let cli = cliEditor.cliName.isEmpty ? nil : cliEditor.cliName
         return EditorExtensionReference(
             editorID: first.id,
             editorName: first.displayName,
@@ -159,8 +175,17 @@ private extension EditorExtensionCatalog {
             cliName: cli,
             profileNames: profiles,
             sharedWithOtherInstalls: shared,
-            otherRegisteredExtensionIDs: others
+            otherRegisteredExtensionIDs: others,
+            inventoryComplete: inventoryComplete,
+            inDefaultProfile: Self.defaultRegistryIDs(of: first).contains(id)
         )
+    }
+
+    /// Lowercased ids in the editor's top-level `extensions.json` (the default profile).
+    static func defaultRegistryIDs(of editor: EditorDefinition) -> Set<String> {
+        guard let data = try? Data(contentsOf: editor.extensionsDirectory.appendingPathComponent("extensions.json")),
+              let entries = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return [] }
+        return Set(entries.compactMap { (($0["identifier"] as? [String: Any])?["id"] as? String)?.lowercased() })
     }
 
     static func profileNames(for id: String, editor: EditorDefinition) -> [String] {

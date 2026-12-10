@@ -150,7 +150,7 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
     private let remover: any UninstallRemoving
     private let privilegedHelper: (any PrivilegedUninstallHelping)?
     private let processTerminator: any RunningApplicationTerminating
-    private let auditRecorder: any UninstallAuditRecording
+    let auditRecorder: any UninstallAuditRecording
     private let observer: (any ScanProgressObserving)?
     let pathExists: @Sendable (String) -> Bool
     private let isWritablePath: @Sendable (String) -> Bool
@@ -268,6 +268,7 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
         // A halt (task cancellation) stops before the next item and skips the
         // Spotlight and admin-helper phases; what already ran is kept and audited.
         var itemResults: [CleanupItemResult] = editorPhase.results
+        emitEditorResults(editorPhase)
         for item in ordinary {
             if Task.isCancelled { break }
             let result = await remover.moveToTrash(
@@ -302,7 +303,11 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
         // as failed; it's surfaced through `auditWritten` instead.
         let auditWritten: Bool
         do {
-            auditWritten = try recordAudit(result: cleanupResult, confirmationMethod: options.confirmationMethod)
+            auditWritten = try recordAudit(
+                result: cleanupResult,
+                confirmationMethod: options.confirmationMethod,
+                editorRemovedPaths: editorPhase.removedPaths
+            )
         } catch {
             uninstallLogger.error("Uninstall audit write failed: \(error.localizedDescription, privacy: .public)")
             auditWritten = false
@@ -370,24 +375,7 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
     }
 
     @MainActor
-    private func recordAudit(result: CleanupResult, confirmationMethod: ConfirmationTier) throws -> Bool {
-        let succeeded = result.succeededItems
-        guard !succeeded.isEmpty else { return false }
-
-        let entry = AuditEntry(
-            tool: "uninstaller",
-            command: "uninstall",
-            files: succeeded.map { AuditFile(path: $0.item.path, size: $0.item.size) },
-            safetyLevel: Self.highestSafety(in: succeeded.map(\.item)),
-            confirmationMethod: confirmationMethod,
-            cleanupMethod: .trash,
-            bytesFreed: result.totalFreed
-        )
-        try auditRecorder.write(entry)
-        return true
-    }
-
-    private static func highestSafety(in items: [ScanResult]) -> SafetyLevel {
+    static func highestSafety(in items: [ScanResult]) -> SafetyLevel {
         items.reduce(SafetyLevel.safe) { current, item in
             switch (current, item.safety) {
             case (.protected_, _), (_, .protected_): .protected_

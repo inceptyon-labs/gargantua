@@ -65,7 +65,7 @@ struct PathProcessTerminatorTests {
         #expect(t.processes(under: ["/cache/aws"]).map(\.pid) == [10, 11])
     }
 
-    @Test("matches through symlinks")
+    @Test("matches a running symlinked executable but doesn't follow planned symlinks")
     func symlinkResolved() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ppt-\(UUID().uuidString)")
         let real = root.appendingPathComponent("real")
@@ -77,7 +77,7 @@ struct PathProcessTerminatorTests {
         let resolved = real.resolvingSymlinksInPath().path
 
         let viaLinkPlanned = Self.terminator([Self.sample(20, path: resolved + "/bin")])
-        #expect(viaLinkPlanned.processes(under: [link.path]).map(\.pid) == [20])
+        #expect(viaLinkPlanned.processes(under: [link.path]).isEmpty)
 
         let viaLinkRunning = Self.terminator([Self.sample(21, path: link.path + "/bin")])
         #expect(viaLinkRunning.processes(under: [resolved]).map(\.pid) == [21])
@@ -110,5 +110,27 @@ struct PathProcessTerminatorTests {
         let sigs = rec.signals
         #expect(sigs.filter { $0.sig == SIGTERM }.map(\.pid).sorted() == [50, 51])
         #expect(sigs.filter { $0.sig == SIGKILL }.map(\.pid) == [50])
+    }
+
+    @Test("does not SIGKILL a pid that no longer matches")
+    func skipsReusedPID() async {
+        let rec = Recorder(alive: [60], diesOnTerm: [])
+        let snapshots = FlippingSnapshots(first: [Self.sample(60, path: "/p/a")], later: [Self.sample(60, path: "/usr/bin/other")])
+        let t = DefaultPathProcessTerminator(
+            snapshots: snapshots, currentUID: 501, signal: rec.send, isAlive: rec.isAlive
+        )
+        _ = await t.terminateProcesses(under: ["/p"], timeout: 0.1)
+        #expect(rec.signals.filter { $0.sig == SIGKILL }.isEmpty)
+    }
+
+    private final class FlippingSnapshots: ProcessSnapshotProviding, @unchecked Sendable {
+        private let lock = NSLock()
+        private var calls = 0
+        let first: [RawProcessSample]
+        let later: [RawProcessSample]
+        init(first: [RawProcessSample], later: [RawProcessSample]) { self.first = first; self.later = later }
+        func snapshot() -> [RawProcessSample] {
+            lock.withLock { calls += 1; return calls == 1 ? first : later }
+        }
     }
 }

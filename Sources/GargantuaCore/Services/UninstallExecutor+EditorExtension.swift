@@ -22,24 +22,23 @@ extension UninstallExecutor {
         options: UninstallExecutionOptions
     ) async -> EditorExtensionPhaseResult {
         var phase = EditorExtensionPhaseResult()
-        guard let reference = plan.app.editorExtension else { return phase }
+        guard let reference = plan.app.editorExtension, !Task.isCancelled else { return phase }
 
         _ = await pathProcessTerminator.terminateProcesses(
             under: items.filter { $0.category != .spotlightRules }.map(\.path),
             timeout: options.terminationTimeout
         )
-        guard let folder = plan.appBundle else { return phase }
+        guard let folder = plan.appBundle, !Task.isCancelled else { return phase }
 
         let invocations = extensionUninstaller.invocations(for: reference)
         if !invocations.isEmpty {
             phase.commands = invocations.map(\.displayCommand)
-            if extensionUninstaller.uninstall(reference), !pathExists(folder.path) {
+            let uninstaller = extensionUninstaller
+            // Off the cooperative pool, and killed if the task is cancelled mid-run.
+            let ok = (try? await ProcessCancellation.run { uninstaller.uninstall(reference) }) ?? false
+            if ok, !pathExists(folder.path) {
                 phase.removedPaths.insert(folder.path)
-                phase.results.append(CleanupItemResult(
-                    item: folder.toScanResult(),
-                    succeeded: true,
-                    bytesFreed: folder.size
-                ))
+                phase.results.append(CleanupItemResult(item: folder.toScanResult(), succeeded: true, bytesFreed: folder.size))
             }
         }
         if isEditorRunning(reference) {
@@ -47,5 +46,39 @@ extension UninstallExecutor {
                 + "the editor keeps the extension loaded until then."
         }
         return phase
+    }
+
+    @MainActor
+    func emitEditorResults(_ phase: EditorExtensionPhaseResult) {
+        for result in phase.results { emit(result: result, item: result.item) }
+    }
+
+    /// Items the editor's CLI removed were never in the Trash, so they get their
+    /// own `.toolNative` entry instead of being recorded as trashed.
+    @MainActor
+    func recordAudit(
+        result: CleanupResult,
+        confirmationMethod: ConfirmationTier,
+        editorRemovedPaths: Set<String> = []
+    ) throws -> Bool {
+        let succeeded = result.succeededItems
+        guard !succeeded.isEmpty else { return false }
+
+        let batches: [(items: [CleanupItemResult], method: CleanupMethod)] = [
+            (succeeded.filter { !editorRemovedPaths.contains($0.item.path) }, .trash),
+            (succeeded.filter { editorRemovedPaths.contains($0.item.path) }, .toolNative),
+        ]
+        for batch in batches where !batch.items.isEmpty {
+            try auditRecorder.write(AuditEntry(
+                tool: "uninstaller",
+                command: "uninstall",
+                files: batch.items.map { AuditFile(path: $0.item.path, size: $0.item.size) },
+                safetyLevel: Self.highestSafety(in: batch.items.map(\.item)),
+                confirmationMethod: confirmationMethod,
+                cleanupMethod: batch.method,
+                bytesFreed: batch.items.reduce(0) { $0 + $1.bytesFreed }
+            ))
+        }
+        return true
     }
 }

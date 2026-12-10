@@ -31,7 +31,10 @@ public struct DefaultPathProcessTerminator: PathProcessTerminating {
     }
 
     public func processes(under paths: [String]) -> [RawProcessSample] {
-        let roots = Self.normalizedRoots(paths)
+        matching(roots: Self.normalizedRoots(paths))
+    }
+
+    private func matching(roots: Set<String>) -> [RawProcessSample] {
         guard !roots.isEmpty else { return [] }
         let ownPID = getpid()
         return snapshots.snapshot().filter { sample in
@@ -49,7 +52,8 @@ public struct DefaultPathProcessTerminator: PathProcessTerminating {
     }
 
     public func terminateProcesses(under paths: [String], timeout: TimeInterval) async -> [Int32] {
-        var pending = processes(under: paths).map(\.pid)
+        let roots = Self.normalizedRoots(paths)
+        var pending = matching(roots: roots).map(\.pid)
         guard !pending.isEmpty else { return [] }
         for pid in pending {
             _ = signal(pid, SIGTERM)
@@ -62,6 +66,9 @@ public struct DefaultPathProcessTerminator: PathProcessTerminating {
             pending = pending.filter(isAlive)
         }
 
+        // Re-check: a pid may have exited and been reused by an unrelated process.
+        let stillMatching = Set(matching(roots: roots).map(\.pid))
+        pending = pending.filter { stillMatching.contains($0) }
         for pid in pending {
             _ = signal(pid, SIGKILL)
         }
@@ -75,10 +82,9 @@ public struct DefaultPathProcessTerminator: PathProcessTerminating {
         var roots = Set<String>()
         for path in paths where !path.isEmpty {
             let url = URL(fileURLWithPath: path)
-            for candidate in [url.standardizedFileURL.path, url.resolvingSymlinksInPath().path] {
-                if candidate.isEmpty || candidate == "/" { continue }
-                roots.insert(candidate)
-            }
+            let candidate = url.standardizedFileURL.path
+            if candidate.isEmpty || candidate == "/" { continue }
+            roots.insert(candidate)
         }
         return roots
     }

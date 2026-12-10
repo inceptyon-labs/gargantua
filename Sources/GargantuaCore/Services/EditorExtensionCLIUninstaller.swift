@@ -17,7 +17,7 @@ public struct EditorCLIInvocation: Sendable, Equatable {
 public protocol EditorExtensionUninstalling: Sendable {
     /// Empty when the editor app or its CLI is missing.
     func invocations(for reference: EditorExtensionReference) -> [EditorCLIInvocation]
-    /// True if every invocation exited 0.
+    /// True if at least one invocation ran and every one exited 0.
     func uninstall(_ reference: EditorExtensionReference) -> Bool
 }
 
@@ -37,7 +37,8 @@ public struct EditorExtensionCLIUninstaller: EditorExtensionUninstalling {
     }
 
     public func invocations(for reference: EditorExtensionReference) -> [EditorCLIInvocation] {
-        guard let appPath = reference.editorAppPath, let cliName = reference.cliName,
+        guard EditorExtensionReference.isValidExtensionID(reference.extensionID),
+              let appPath = reference.editorAppPath, let cliName = reference.cliName,
               !appPath.isEmpty, !cliName.isEmpty
         else { return [] }
         let executable = URL(fileURLWithPath: appPath)
@@ -45,8 +46,11 @@ public struct EditorExtensionCLIUninstaller: EditorExtensionUninstalling {
         guard fileExists(executable.path) else { return [] }
 
         let base = ["--uninstall-extension", reference.extensionID]
-        var result = [EditorCLIInvocation(executable: executable, arguments: base)]
-        for profile in reference.profileNames {
+        var result: [EditorCLIInvocation] = []
+        if reference.inDefaultProfile {
+            result.append(EditorCLIInvocation(executable: executable, arguments: base))
+        }
+        for profile in reference.profileNames where !profile.hasPrefix("-") && !profile.isEmpty {
             result.append(EditorCLIInvocation(executable: executable, arguments: base + ["--profile", profile]))
         }
         return result

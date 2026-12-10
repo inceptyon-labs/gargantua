@@ -146,6 +146,7 @@ public struct AppScope: Codable, Sendable, Equatable {
 
     /// Whether this scope applies to an app with the given bundle ID.
     public func matches(bundleID: String) -> Bool {
+        if !extensionIDs.isEmpty { return false }
         if excludeBundleIDs.contains(bundleID) { return false }
         if bundleIDs.isEmpty { return true }
         return bundleIDs.contains(bundleID)
