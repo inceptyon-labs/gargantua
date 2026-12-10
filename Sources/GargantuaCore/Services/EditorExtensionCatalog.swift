@@ -5,7 +5,8 @@ public protocol EditorExtensionCataloging: Sendable {
     func installedExtensions() -> [AppInfo]
     func remnantsOnlyCandidates() -> [AppInfo]
     /// Re-reads the registries and rebuilds `app`'s reference without sizing folders.
-    /// nil when the extension is gone and has no leftovers.
+    /// nil when the extension is gone from that editor (and has no leftovers), or a
+    /// leftovers-only row became registered again; the user should rescan then.
     func refreshed(_ app: AppInfo) -> AppInfo?
 }
 
@@ -58,10 +59,15 @@ public struct EditorExtensionCatalog: EditorExtensionCataloging {
         guard let reference = app.editorExtension else { return app }
         let id = reference.extensionID
         let (groups, complete) = loadGroups()
-        let matches = groups.indices.filter { groups[$0].snapshot.registeredIDs[id] != nil }
-        let index = matches.first { groups[$0].editors[0].id == reference.editorID } ?? matches.first
-        if let index,
-           let item = installedItem(id: id, index: index, groups: groups, complete: complete, size: app.sizeOnDisk ?? 0) {
+        let index = groups.indices.first {
+            groups[$0].editors[0].id == reference.editorID && groups[$0].snapshot.registeredIDs[id] != nil
+        }
+        if let index {
+            // Registered now: a live extension is refreshed in place, but never
+            // switched to another editor, and a leftovers row needs a rescan.
+            guard !app.isRemnantsOnly,
+                  let item = installedItem(id: id, index: index, groups: groups, complete: complete, size: app.sizeOnDisk ?? 0),
+                  item.bundleID == app.bundleID else { return nil }
             return item
         }
         guard app.isRemnantsOnly else { return nil }

@@ -57,12 +57,18 @@ public struct UninstallExecutionResult: Sendable {
     public let editorRemovedPaths: [String]
     /// Display name of the editor behind `editorRemovedPaths`.
     public let editorName: String?
+    /// The editor's CLI failed and the extension folder was left for the Trash step.
+    public let editorCLIFailed: Bool
 
     /// Summary notes about editor extension handling, in display order.
     public var editorNotes: [String] {
         var notes: [String] = []
         if !editorRemovedPaths.isEmpty, let editorName {
             notes.append("\(editorName) removed the extension folder itself, so it isn't in the Trash.")
+        }
+        if editorCLIFailed, let editorName {
+            notes.append("\(editorName) couldn't uninstall the extension, so Gargantua moved its folder to the Trash; "
+                + "\(editorName) will drop it on next launch.")
         }
         if let editorReloadNote { notes.append(editorReloadNote) }
         return notes
@@ -76,7 +82,8 @@ public struct UninstallExecutionResult: Sendable {
         editorCommands: [String] = [],
         editorReloadNote: String? = nil,
         editorRemovedPaths: [String] = [],
-        editorName: String? = nil
+        editorName: String? = nil,
+        editorCLIFailed: Bool = false
     ) {
         self.cleanupResult = cleanupResult
         self.dryRun = dryRun
@@ -86,6 +93,7 @@ public struct UninstallExecutionResult: Sendable {
         self.editorReloadNote = editorReloadNote
         self.editorRemovedPaths = editorRemovedPaths
         self.editorName = editorName
+        self.editorCLIFailed = editorCLIFailed
     }
 }
 
@@ -333,7 +341,8 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
             editorCommands: editorPhase.commands,
             editorReloadNote: editorPhase.reloadNote,
             editorRemovedPaths: editorPhase.removedPaths.sorted(),
-            editorName: plan.app.editorExtension?.editorName
+            editorName: plan.app.editorExtension?.editorName,
+            editorCLIFailed: editorPhase.cliFailedFolderTrashed
         )
     }
 

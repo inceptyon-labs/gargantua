@@ -46,7 +46,6 @@ extension SmartUninstallerViewModel {
             if Task.isCancelled { return }
             guard let fresh = await refreshedForPlanning(app) else {
                 // The extension was removed since the list loaded: skip it.
-                removeVanishedItem(app)
                 phase = .batchScanning(completed: idx + 1, total: appsToScan.count)
                 continue
             }

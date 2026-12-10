@@ -288,11 +288,24 @@ struct EditorExtensionCatalogTests {
         #expect(same.isRemnantsOnly && same.bundleID == leftover.bundleID)
 
         try f.install(code, id: "pub.gone")
-        let installed = try #require(catalog.refreshed(leftover))
-        #expect(!installed.isRemnantsOnly)
+        #expect(catalog.refreshed(leftover) == nil)
 
         try f.emptyRegistry(code)
         try FileManager.default.removeItem(at: storage)
         #expect(catalog.refreshed(leftover) == nil)
+    }
+
+    @Test("refreshed never switches editors when the id is only registered in another one")
+    func refreshedDoesNotSwitchEditors() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        let cursor = f.editor("cursor")
+        try f.install(code, id: "pub.name")
+        try f.install(cursor, id: "pub.name")
+        let catalog = EditorExtensionCatalog(editors: [code, cursor], appLocator: { _ in nil })
+        let codeRow = try #require(catalog.installedExtensions().first { $0.editorExtension?.editorID == "code" })
+        #expect(catalog.refreshed(codeRow)?.bundleID == codeRow.bundleID)
+        try f.emptyRegistry(code)
+        #expect(catalog.refreshed(codeRow) == nil)
     }
 }

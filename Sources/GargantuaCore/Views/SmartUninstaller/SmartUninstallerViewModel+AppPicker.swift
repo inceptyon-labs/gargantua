@@ -82,7 +82,7 @@ extension SmartUninstallerViewModel {
         // count toward the bar but never actually run.
         multiSelected = multiSelected.intersection(Set(loaded.map(\.bundleID)))
         phase = .pickingApp
-        startBackgroundCategoryCountScan()
+        startBackgroundCategoryCountScan(recountApps: true)
         startExtensionLoad()
     }
 
@@ -119,7 +119,16 @@ extension SmartUninstallerViewModel {
     /// Non-extension items pass through; nil means the extension is gone.
     func refreshedForPlanning(_ app: AppInfo) async -> AppInfo? {
         guard app.isEditorExtension, let catalog = extensionCatalog else { return app }
-        return await Task.detached { catalog.refreshed(app) }.value
+        let fresh = await Task.detached { catalog.refreshed(app) }.value
+        guard !Task.isCancelled else { return fresh }
+        if let fresh {
+            if let index = extensionItems.firstIndex(where: { $0.bundleID == app.bundleID }) {
+                extensionItems[index] = fresh
+            }
+        } else {
+            removeVanishedItem(app)
+        }
+        return fresh
     }
 
     /// Drops a picker row that no longer exists.
@@ -201,12 +210,14 @@ extension SmartUninstallerViewModel {
     /// show "X categories" without users having to drill in. Throttled to
     /// 4 concurrent plans so a couple hundred installed apps don't peg the
     /// CPU during routine picker browsing.
-    private func startBackgroundCategoryCountScan() {
+    private func startBackgroundCategoryCountScan(recountApps: Bool = false) {
         categoryCountTask?.cancel()
         categoryCountTask = nil
         // Snapshot the apps list and planner so the detached task doesn't
         // observe later mutations.
-        let snapshot = (apps + extensionItems).filter { categoryCounts[$0.bundleID] == nil }
+        // Apps are recounted on every load; extension rows only when uncounted.
+        let snapshot = (recountApps ? apps : apps.filter { categoryCounts[$0.bundleID] == nil })
+            + extensionItems.filter { categoryCounts[$0.bundleID] == nil }
         let planner = self.planner
         let weakSelf = WeakHolder(self)
         // Counts arrive one per app; apply them in batches so the picker

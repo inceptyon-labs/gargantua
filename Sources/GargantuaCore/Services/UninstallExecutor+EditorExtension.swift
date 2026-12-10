@@ -6,6 +6,7 @@ struct EditorExtensionPhaseResult {
     var removedPaths: Set<String> = []
     var commands: [String] = []
     var reloadNote: String?
+    var cliFailedFolderTrashed = false
 }
 
 extension UninstallExecutor {
@@ -46,8 +47,9 @@ extension UninstallExecutor {
             phase.commands = invocations.map(\.displayCommand)
             let uninstaller = extensionUninstaller
             // Off the cooperative pool, and killed if the task is cancelled mid-run.
-            _ = (try? await ProcessCancellation.run { uninstaller.uninstall(reference) }) ?? false
+            let cliSucceeded = (try? await ProcessCancellation.run { uninstaller.uninstall(reference) }) ?? false
             // A false return with the folder already gone still means the editor removed it.
+            if !cliSucceeded, pathExists(folder.path) { phase.cliFailedFolderTrashed = true }
             if !pathExists(folder.path) {
                 phase.removedPaths.insert(folder.path)
                 phase.results.append(CleanupItemResult(item: folder.toScanResult(), succeeded: true, bytesFreed: folder.size))

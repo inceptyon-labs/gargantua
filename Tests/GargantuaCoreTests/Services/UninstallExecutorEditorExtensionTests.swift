@@ -100,6 +100,20 @@ struct UninstallExecutorEditorExtensionTests {
         #expect(h.remover.removedPaths.contains(Self.folderPath))
     }
 
+    @Test("CLI failure with the folder still present adds an editor note")
+    @MainActor
+    func cliFailureNote() async throws {
+        let h = Harness()
+        h.uninstaller.result = false
+        let failed = try await Self.run(h, plan: Self.plan(), folderExists: { _ in true })
+        #expect(failed.editorNotes.contains {
+            $0 == "VS Code couldn't uninstall the extension, so Gargantua moved its folder to the Trash; VS Code will drop it on next launch."
+        })
+        let ok = Harness()
+        let fine = try await Self.run(ok, plan: Self.plan(), folderExists: { _ in true })
+        #expect(!fine.editorNotes.contains { $0.contains("couldn't uninstall") })
+    }
+
     @Test("CLI success but folder still present trashes the folder")
     @MainActor
     func cliSuccessFolderRemains() async throws {

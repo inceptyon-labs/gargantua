@@ -66,9 +66,8 @@ extension SmartUninstallerViewModel {
         pathStream.clear()
         phase = .scanning(app)
         guard let app = await refreshedForPlanning(app) else {
-            // The extension was removed since the list loaded: drop the row.
+            // The extension is gone (refreshedForPlanning dropped its row).
             guard !Task.isCancelled else { return }
-            removeVanishedItem(app)
             phase = .pickingApp
             return
         }

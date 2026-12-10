@@ -14,7 +14,7 @@ private struct StubCatalog: EditorExtensionCataloging {
 @Suite("SmartUninstallerViewModel — extension scope")
 @MainActor
 struct SmartUninstallerExtensionScopeTests {
-    private func makeExtension(id: String, path: String, version: String? = "1.0.0") -> AppInfo {
+    private func makeExtension(id: String, path: String, version: String? = "1.0.0", profiles: [String] = []) -> AppInfo {
         let publisher = String(id.split(separator: ".").first ?? "")
         return AppInfo(
             bundleID: "editor-extension:vscode:\(id)",
@@ -30,7 +30,7 @@ struct SmartUninstallerExtensionScopeTests {
                 extensionsDirectory: "/tmp/.vscode/extensions",
                 editorAppPath: nil,
                 cliName: nil,
-                profileNames: [],
+                profileNames: profiles,
                 sharedWithOtherInstalls: false,
                 otherRegisteredExtensionIDs: []
             )
@@ -163,6 +163,37 @@ struct SmartUninstallerExtensionScopeTests {
         #expect(isPhase(vm.phase, "pickingApp"))
         #expect(vm.extensionItems.isEmpty)
         #expect(vm.multiSelected.isEmpty)
+    }
+
+    @Test("selectApp plans the refreshed extension and writes it back to the picker")
+    func selectAppPlansRefreshed() async {
+        let ext = makeExtension(id: "acme.live", path: "/tmp/acme.live-1.0.0")
+        let updated = makeExtension(id: "acme.live", path: "/tmp/acme.live-1.0.0", profiles: ["Work"])
+        var catalog = StubCatalog(installed: [ext])
+        catalog.refresh = { _ in updated }
+        let (vm, _) = makeCatalogViewModel(catalog: catalog)
+        vm.extensionItems = [ext]
+
+        await vm.selectApp(ext)
+
+        #expect(vm.currentPlan?.app.editorExtension?.profileNames == ["Work"])
+        #expect(vm.extensionItems.first?.editorExtension?.profileNames == ["Work"])
+    }
+
+    @Test("batch planning plans the refreshed extension")
+    func batchPlansRefreshed() async {
+        let ext = makeExtension(id: "acme.live", path: "/tmp/acme.live-1.0.0")
+        let updated = makeExtension(id: "acme.live", path: "/tmp/acme.live-1.0.0", profiles: ["Work"])
+        var catalog = StubCatalog(installed: [ext])
+        catalog.refresh = { _ in updated }
+        let (vm, _) = makeCatalogViewModel(catalog: catalog)
+        vm.extensionItems = [ext]
+        vm.multiSelected = [ext.bundleID]
+
+        await vm.startBatchUninstall()
+
+        #expect(vm.batchPlans.first?.app.editorExtension?.profileNames == ["Work"])
+        #expect(vm.extensionItems.first?.editorExtension?.profileNames == ["Work"])
     }
 
     @Test("batch planning skips extensions that vanished and plans refreshed ones")
