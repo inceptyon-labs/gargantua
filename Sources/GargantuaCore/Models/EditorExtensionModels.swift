@@ -8,34 +8,51 @@ public struct EditorDefinition: Sendable, Equatable {
     public let userDataDirectory: URL
     /// App bundle names (e.g. `Visual Studio Code.app`) used to detect the running editor from process executable paths.
     public let appBundleNames: [String]
+    /// CLI binary name inside `<app>/Contents/Resources/app/bin` (e.g. `code`); empty when unknown.
+    public let cliName: String
 
-    public init(id: String, displayName: String, extensionsDirectory: URL, userDataDirectory: URL, appBundleNames: [String]) {
+    public init(
+        id: String,
+        displayName: String,
+        extensionsDirectory: URL,
+        userDataDirectory: URL,
+        appBundleNames: [String],
+        cliName: String = ""
+    ) {
         self.id = id
         self.displayName = displayName
         self.extensionsDirectory = extensionsDirectory
         self.userDataDirectory = userDataDirectory
         self.appBundleNames = appBundleNames
+        self.cliName = cliName
     }
 
     public static func defaults(homeDirectory home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [EditorDefinition] {
         let support = home.appendingPathComponent("Library/Application Support", isDirectory: true)
-        func editor(_ id: String, _ name: String, _ dot: String, _ data: String, _ apps: [String]) -> EditorDefinition {
+        // swiftlint:disable:next function_parameter_count
+        func editor(
+            _ id: String, _ name: String, _ dot: String, _ data: String, _ apps: [String], _ cli: String
+        ) -> EditorDefinition {
             EditorDefinition(
                 id: id,
                 displayName: name,
                 extensionsDirectory: home.appendingPathComponent("\(dot)/extensions", isDirectory: true),
                 userDataDirectory: support.appendingPathComponent(data, isDirectory: true),
-                appBundleNames: apps
+                appBundleNames: apps,
+                cliName: cli
             )
         }
         return [
-            editor("vscode", "VS Code", ".vscode", "Code", ["Visual Studio Code.app"]),
-            editor("vscode-insiders", "VS Code Insiders", ".vscode-insiders", "Code - Insiders", ["Visual Studio Code - Insiders.app"]),
-            editor("vscodium", "VSCodium", ".vscode-oss", "VSCodium", ["VSCodium.app"]),
-            editor("cursor", "Cursor", ".cursor", "Cursor", ["Cursor.app"]),
-            editor("windsurf", "Windsurf", ".windsurf", "Windsurf", ["Windsurf.app"]),
-            editor("antigravity", "Antigravity", ".antigravity", "Antigravity", ["Antigravity.app"]),
-            editor("antigravity-ide", "Antigravity IDE", ".antigravity-ide", "Antigravity IDE", ["Antigravity IDE.app"]),
+            editor("vscode", "VS Code", ".vscode", "Code", ["Visual Studio Code.app"], "code"),
+            editor(
+                "vscode-insiders", "VS Code Insiders", ".vscode-insiders", "Code - Insiders",
+                ["Visual Studio Code - Insiders.app"], "code-insiders"
+            ),
+            editor("vscodium", "VSCodium", ".vscode-oss", "VSCodium", ["VSCodium.app"], "codium"),
+            editor("cursor", "Cursor", ".cursor", "Cursor", ["Cursor.app"], "cursor"),
+            editor("windsurf", "Windsurf", ".windsurf", "Windsurf", ["Windsurf.app"], "windsurf"),
+            editor("antigravity", "Antigravity", ".antigravity", "Antigravity", ["Antigravity.app"], "antigravity"),
+            editor("antigravity-ide", "Antigravity IDE", ".antigravity-ide", "Antigravity IDE", ["Antigravity IDE.app"], "antigravity-ide"),
         ]
     }
 }

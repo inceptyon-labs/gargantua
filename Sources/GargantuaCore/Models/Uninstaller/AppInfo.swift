@@ -55,6 +55,11 @@ public struct AppInfo: Codable, Sendable, Identifiable, Equatable {
     /// Trust Layer: unsigned or broken-signature apps raise confirmation tier.
     public let signatureValid: Bool?
 
+    /// Set when this item is a VS Code-family editor extension rather than an app bundle.
+    public let editorExtension: EditorExtensionReference?
+
+    public var isEditorExtension: Bool { editorExtension != nil }
+
     public init(
         bundleID: String,
         name: String,
@@ -69,7 +74,8 @@ public struct AppInfo: Codable, Sendable, Identifiable, Equatable {
         isSystemApp: Bool = false,
         sizeOnDisk: Int64? = nil,
         teamIdentifier: String? = nil,
-        signatureValid: Bool? = nil
+        signatureValid: Bool? = nil,
+        editorExtension: EditorExtensionReference? = nil
     ) {
         self.bundleID = bundleID
         self.name = name
@@ -85,5 +91,6 @@ public struct AppInfo: Codable, Sendable, Identifiable, Equatable {
         self.sizeOnDisk = sizeOnDisk
         self.teamIdentifier = teamIdentifier
         self.signatureValid = signatureValid
+        self.editorExtension = editorExtension
     }
 }

@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+@testable import GargantuaCore
+
+@Suite("EditorExtensionCatalog")
+struct EditorExtensionCatalogTests {
+
+    private struct Fixture {
+        let root: URL
+
+        init() {
+            root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("EditorExtensionCatalogTests-\(UUID().uuidString)", isDirectory: true)
+        }
+
+        func editor(_ id: String, extensions: String? = nil, cli: String = "") -> EditorDefinition {
+            EditorDefinition(
+                id: id, displayName: id.uppercased(),
+                extensionsDirectory: root.appendingPathComponent(extensions ?? "\(id)/ext", isDirectory: true),
+                userDataDirectory: root.appendingPathComponent("\(id)/data", isDirectory: true),
+                appBundleNames: ["\(id).app"], cliName: cli
+            )
+        }
+
+        func write(_ text: String, to url: URL) throws {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
+
+        /// Registers `Pub.Name` version `version` and creates its folder with a package.json.
+        func install(_ editor: EditorDefinition, id: String, version: String = "1.0.0") throws {
+            let lower = id.lowercased()
+            let folder = "\(lower)-\(version)"
+            let parts = lower.split(separator: ".", maxSplits: 1).map(String.init)
+            try write("{\"publisher\":\"\(parts[0])\",\"name\":\"\(parts[1])\",\"version\":\"\(version)\",\"displayName\":\"Disp \(parts[1])\"}",
+                      to: editor.extensionsDirectory.appendingPathComponent("\(folder)/package.json"))
+            try write("payload", to: editor.extensionsDirectory.appendingPathComponent("\(folder)/main.js"))
+            let registry = editor.extensionsDirectory.appendingPathComponent("extensions.json")
+            var entries = ((try? Data(contentsOf: registry)).flatMap {
+                try? JSONSerialization.jsonObject(with: $0)
+            } as? [[String: Any]]) ?? []
+            entries.append(["identifier": ["id": id], "version": version, "relativeLocation": folder])
+            try JSONSerialization.data(withJSONObject: entries).write(to: registry)
+        }
+
+        func emptyRegistry(_ editor: EditorDefinition) throws {
+            try write("[]", to: editor.extensionsDirectory.appendingPathComponent("extensions.json"))
+        }
+    }
+
+    @Test("lists installed extensions with synthetic id, size and reference")
+    func installed() throws {
+        let f = Fixture()
+        let code = f.editor("code", cli: "code")
+        try f.install(code, id: "Pub.Name", version: "2.0.0")
+        let apps = EditorExtensionCatalog(editors: [code], appLocator: { _ in URL(fileURLWithPath: "/Apps/Code.app") })
+            .installedExtensions()
+        let app = try #require(apps.first)
+        #expect(apps.count == 1)
+        #expect(app.bundleID == "editor-extension:code:pub.name")
+        #expect(app.name == "Disp name")
+        #expect(app.shortVersion == "2.0.0")
+        #expect(app.bundlePath.hasSuffix("pub.name-2.0.0"))
+        #expect((app.sizeOnDisk ?? 0) > 0)
+        #expect(app.isEditorExtension)
+        let ref = try #require(app.editorExtension)
+        #expect(ref.publisher == "pub")
+        #expect(ref.cliName == "code")
+        #expect(ref.editorAppPath == "/Apps/Code.app")
+        #expect(ref.userDataDirectory == code.userDataDirectory.path)
+        #expect(!ref.sharedWithOtherInstalls)
+    }
+
+    @Test("profile names come from storage.json and profile registries")
+    func profiles() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        try f.install(code, id: "Pub.Name")
+        try f.write("""
+        {"userDataProfiles":[{"location":"p1","name":"Work"},{"location":"p2","name":"Play"}]}
+        """, to: code.userDataDirectory.appendingPathComponent("User/globalStorage/storage.json"))
+        try f.write("[{\"identifier\":{\"id\":\"PUB.name\"},\"relativeLocation\":\"pub.name-1.0.0\"}]",
+                    to: code.userDataDirectory.appendingPathComponent("User/profiles/p1/extensions.json"))
+        try f.write("[{\"identifier\":{\"id\":\"other.ext\"},\"relativeLocation\":\"other.ext-1.0.0\"}]",
+                    to: code.userDataDirectory.appendingPathComponent("User/profiles/p2/extensions.json"))
+        let app = try #require(EditorExtensionCatalog(editors: [code], appLocator: { _ in nil }).installedExtensions().first)
+        #expect(app.editorExtension?.profileNames == ["Work"])
+    }
+
+    @Test("an id registered in two groups is shared; sibling ids are listed")
+    func shared() throws {
+        let f = Fixture()
+        let a = f.editor("a")
+        let b = f.editor("b")
+        try f.install(a, id: "pub.shared")
+        try f.install(a, id: "pub.only-a")
+        try f.install(b, id: "pub.shared")
+        try f.install(b, id: "pub.only-b")
+        let apps = EditorExtensionCatalog(editors: [a, b], appLocator: { _ in nil }).installedExtensions()
+        let sharedApp = try #require(apps.first { $0.bundleID == "editor-extension:a:pub.shared" })
+        #expect(sharedApp.editorExtension?.sharedWithOtherInstalls == true)
+        #expect(sharedApp.editorExtension?.otherRegisteredExtensionIDs == ["pub.only-a", "pub.only-b"])
+        let onlyA = try #require(apps.first { $0.bundleID == "editor-extension:a:pub.only-a" })
+        #expect(onlyA.editorExtension?.sharedWithOtherInstalls == false)
+    }
+
+    @Test("editors sharing one extensions dir form one group")
+    func groupedEditors() throws {
+        let f = Fixture()
+        let a = f.editor("a", extensions: "shared/ext")
+        let b = f.editor("b", extensions: "shared/ext")
+        try f.install(a, id: "pub.name")
+        let apps = EditorExtensionCatalog(editors: [a, b], appLocator: { _ in nil }).installedExtensions()
+        #expect(apps.count == 1)
+        #expect(apps.first?.editorExtension?.sharedWithOtherInstalls == false)
+    }
+
+    @Test("a group whose snapshot is nil is skipped")
+    func nilSnapshotSkipped() throws {
+        let f = Fixture()
+        let a = f.editor("a")
+        let b = f.editor("b")
+        try f.install(a, id: "pub.name")
+        try f.write("not json", to: b.extensionsDirectory.appendingPathComponent("extensions.json"))
+        let apps = EditorExtensionCatalog(editors: [a, b], appLocator: { _ in nil }).installedExtensions()
+        #expect(apps.map(\.bundleID) == ["editor-extension:a:pub.name"])
+    }
+
+    @Test("remnants-only come from globalStorage and pack ids, excluding registered ids")
+    func remnantsOnly() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        try f.install(code, id: "pub.registered")
+        let storage = code.userDataDirectory.appendingPathComponent("User/globalStorage", isDirectory: true)
+        for name in ["Pub.Gone", "pub.registered", "nodot", ".hidden.x"] {
+            try FileManager.default.createDirectory(at: storage.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        try f.write("db", to: storage.appendingPathComponent("state.vscdb"))
+        let apps = EditorExtensionCatalog(editors: [code], appLocator: { _ in nil })
+            .remnantsOnlyCandidates(packExtensionIDs: ["Vendor.Pack", "pub.registered"])
+        #expect(apps.map(\.bundleID) == ["editor-extension:code:pub.gone", "editor-extension:code:vendor.pack"])
+        #expect(apps.allSatisfy { $0.bundlePath.isEmpty && $0.editorExtension?.version == nil })
+        #expect(apps.first?.name == "pub.gone")
+    }
+
+    @Test("appLocator is injected per editor")
+    func locator() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        try f.install(code, id: "pub.name")
+        let app = try #require(EditorExtensionCatalog(editors: [code], appLocator: { editor in
+            URL(fileURLWithPath: "/X/\(editor.id).app")
+        }).installedExtensions().first)
+        #expect(app.editorExtension?.editorAppPath == "/X/code.app")
+    }
+}
