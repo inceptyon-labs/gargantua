@@ -63,27 +63,29 @@ public struct EditorExtensionCatalog: Sendable {
         return result
     }
 
-    /// Ids not registered anywhere that still have globalStorage data or are named by a rule pack.
-    public func remnantsOnlyCandidates(packExtensionIDs: Set<String>) -> [AppInfo] {
+    /// Ids not registered anywhere and not built into the editor app that still have
+    /// id-specific data: a globalStorage folder or a cached VSIX. Groups whose editor
+    /// app can't be located are skipped, since their built-in extensions are unknown.
+    public func remnantsOnlyCandidates() -> [AppInfo] {
         let groups = loadGroups()
-        let registered = Set(groups.flatMap { $0.snapshot.registeredIDs.keys })
+        var registered = Set(groups.flatMap { $0.snapshot.registeredIDs.keys })
+        var eligible: [Group] = []
+        for group in groups {
+            let apps = group.editors.map { appLocator($0) }
+            guard apps.allSatisfy({ $0 != nil }) else { continue }
+            for app in apps.compactMap({ $0 }) { registered.formUnion(Self.builtInIDs(appURL: app)) }
+            eligible.append(group)
+        }
         var owner: [String: Group] = [:]
         var ordered: [String] = []
-        func note(_ id: String, _ group: Group) {
-            guard !registered.contains(id), owner[id] == nil else { return }
-            owner[id] = group
-            ordered.append(id)
-        }
-        for group in groups {
+        for group in eligible {
             for editor in group.editors {
-                for id in Self.globalStorageIDs(of: editor) { note(id, group) }
+                for id in Self.globalStorageIDs(of: editor) + Self.cachedVSIXIDs(of: editor) {
+                    guard !registered.contains(id), owner[id] == nil else { continue }
+                    owner[id] = group
+                    ordered.append(id)
+                }
             }
-        }
-        let fallback = groups.first { group in
-            group.editors.contains { Self.isDirectory($0.userDataDirectory) }
-        }
-        for id in packExtensionIDs.map({ $0.lowercased() }).sorted() {
-            if let fallback { note(id, fallback) }
         }
         return ordered.compactMap { id in
             guard let group = owner[id] else { return nil }
@@ -191,6 +193,37 @@ private extension EditorExtensionCatalog {
             .map { $0.lastPathComponent.lowercased() }
             .filter { $0.contains(".") && !$0.hasPrefix(".") }
             .sorted()
+    }
+
+    /// Ids of `<userData>/CachedExtensionVSIXs/<id>-<version>...` entries.
+    static func cachedVSIXIDs(of editor: EditorDefinition) -> [String] {
+        let dir = editor.userDataDirectory.appendingPathComponent("CachedExtensionVSIXs", isDirectory: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        var ids = Set<String>()
+        for name in names.map({ $0.lowercased() }) where !name.hasPrefix(".") {
+            let chars = Array(name)
+            guard let cut = chars.indices.dropLast().first(where: { chars[$0] == "-" && chars[$0 + 1].isASCII && chars[$0 + 1].isNumber })
+            else { continue }
+            let id = String(chars[..<cut])
+            if id.contains("."), !id.hasPrefix(".") { ids.insert(id) }
+        }
+        return ids.sorted()
+    }
+
+    /// Lowercased `publisher.name` of each `<app>/Contents/Resources/app/extensions/*/package.json`.
+    static func builtInIDs(appURL: URL) -> Set<String> {
+        let dir = appURL.appendingPathComponent("Contents/Resources/app/extensions", isDirectory: true)
+        let folders = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        var ids = Set<String>()
+        for folder in folders {
+            let manifest = dir.appendingPathComponent("\(folder)/package.json")
+            guard let data = try? Data(contentsOf: manifest),
+                  let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let publisher = json["publisher"] as? String, let name = json["name"] as? String
+            else { continue }
+            ids.insert("\(publisher).\(name)".lowercased())
+        }
+        return ids
     }
 
     static func isDirectory(_ url: URL) -> Bool {

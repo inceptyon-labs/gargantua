@@ -90,9 +90,8 @@ extension SmartUninstallerViewModel {
         guard let catalog = extensionCatalog else { return [] }
         let planner = self.planner
         return await Task.detached {
-            let packIDs = (planner as? RemnantScanner)?.extensionPackIDs ?? []
             let installed = catalog.installedExtensions()
-            let leftovers = catalog.remnantsOnlyCandidates(packExtensionIDs: packIDs).filter {
+            let leftovers = catalog.remnantsOnlyCandidates().filter {
                 !planner.plan(for: $0, includeAppBundle: false).remnants.isEmpty
             }
             return installed + leftovers
@@ -236,6 +235,15 @@ extension SmartUninstallerViewModel {
     /// to be re-scanned just to drop a row that the user just trashed.
     /// Also prunes the bundle IDs from `multiSelected` and `categoryCounts`
     /// so stale entries don't survive across batches.
+    /// Drops a leftovers-only extension row once its uninstall ran with at least
+    /// one removed item; `pruneUninstalledApps` skips rows with no bundle path.
+    func removeExecutedRemnantsOnly(_ app: AppInfo, result: UninstallExecutionResult) {
+        guard app.isRemnantsOnly, result.cleanupResult.itemResults.contains(where: \.succeeded) else { return }
+        extensionItems.removeAll { $0.bundleID == app.bundleID }
+        multiSelected.remove(app.bundleID)
+        categoryCounts.removeValue(forKey: app.bundleID)
+    }
+
     func pruneUninstalledApps(_ candidates: [AppInfo]) {
         let fm = FileManager.default
         let removedBundleIDs: Set<String> = Set(

@@ -101,6 +101,7 @@ extension SmartUninstallerViewModel {
                 let authorization = try await uninstallAuthorization()
                 let result = try await exec.execute(pruned, options: options, authorization: authorization)
                 pruneUninstalledApps([pruned.app])
+                removeExecutedRemnantsOnly(pruned.app, result: result)
                 results.append(result)
             } catch {
                 // Record a synthetic failed result so the summary still

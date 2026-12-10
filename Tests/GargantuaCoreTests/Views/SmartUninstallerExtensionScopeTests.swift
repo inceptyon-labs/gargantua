@@ -79,4 +79,21 @@ struct SmartUninstallerExtensionScopeTests {
 
         #expect(vm.multiSelected.isEmpty)
     }
+
+    @Test("a successfully executed remnants-only item leaves the extension list")
+    func executedRemnantsOnlyRemoved() {
+        let leftovers = makeExtension(id: "acme.gone", path: "", version: nil)
+        let installed = makeExtension(id: "acme.live", path: "/tmp/acme.live-1.0.0")
+        let vm = makeViewModel(apps: [], extensions: [leftovers, installed])
+        let plan = makePlan(app: leftovers, remnants: [makeRemnant(id: "r1", app: leftovers)])
+
+        vm.removeExecutedRemnantsOnly(leftovers, result: makeExecutionResult(plan: plan, succeeded: false))
+        #expect(vm.extensionItems.count == 2)
+
+        vm.removeExecutedRemnantsOnly(installed, result: makeExecutionResult(plan: plan))
+        #expect(vm.extensionItems.count == 2)
+
+        vm.removeExecutedRemnantsOnly(leftovers, result: makeExecutionResult(plan: plan))
+        #expect(vm.extensionItems.map(\.bundleID) == [installed.bundleID])
+    }
 }

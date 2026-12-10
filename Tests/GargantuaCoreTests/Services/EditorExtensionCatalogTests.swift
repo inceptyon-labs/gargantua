@@ -126,21 +126,55 @@ struct EditorExtensionCatalogTests {
         #expect(apps.map(\.bundleID) == ["editor-extension:a:pub.name"])
     }
 
-    @Test("remnants-only come from globalStorage and pack ids, excluding registered ids")
+    private func fixtureApp(_ f: Fixture, builtIn: [String] = []) throws -> URL {
+        let app = f.root.appendingPathComponent("Fixture.app", isDirectory: true)
+        for id in builtIn {
+            let parts = id.split(separator: ".").map(String.init)
+            try f.write("{\"publisher\":\"\(parts[0])\",\"name\":\"\(parts[1])\"}",
+                        to: app.appendingPathComponent("Contents/Resources/app/extensions/\(parts[1])/package.json"))
+        }
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        return app
+    }
+
+    @Test("remnants-only come from globalStorage and cached VSIXs, excluding registered and built-in ids")
     func remnantsOnly() throws {
         let f = Fixture()
         let code = f.editor("code")
         try f.install(code, id: "pub.registered")
         let storage = code.userDataDirectory.appendingPathComponent("User/globalStorage", isDirectory: true)
-        for name in ["Pub.Gone", "pub.registered", "nodot", ".hidden.x"] {
+        for name in ["Pub.Gone", "pub.registered", "nodot", ".hidden.x", "GitHub.Copilot-Chat"] {
             try FileManager.default.createDirectory(at: storage.appendingPathComponent(name), withIntermediateDirectories: true)
         }
         try f.write("db", to: storage.appendingPathComponent("state.vscdb"))
-        let apps = EditorExtensionCatalog(editors: [code], appLocator: { _ in nil })
-            .remnantsOnlyCandidates(packExtensionIDs: ["Vendor.Pack", "pub.registered"])
-        #expect(apps.map(\.bundleID) == ["editor-extension:code:pub.gone", "editor-extension:code:vendor.pack"])
+        let app = try fixtureApp(f, builtIn: ["github.copilot-chat"])
+        let apps = EditorExtensionCatalog(editors: [code], appLocator: { _ in app }).remnantsOnlyCandidates()
+        #expect(apps.map(\.bundleID) == ["editor-extension:code:pub.gone"])
         #expect(apps.allSatisfy { $0.bundlePath.isEmpty && $0.editorExtension?.version == nil })
         #expect(apps.first?.name == "pub.gone")
+    }
+
+    @Test("a group whose editor app can't be located yields no remnants-only candidates")
+    func remnantsOnlyNeedsApp() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        try f.emptyRegistry(code)
+        try FileManager.default.createDirectory(
+            at: code.userDataDirectory.appendingPathComponent("User/globalStorage/pub.gone"), withIntermediateDirectories: true)
+        #expect(EditorExtensionCatalog(editors: [code], appLocator: { _ in nil }).remnantsOnlyCandidates().isEmpty)
+    }
+
+    @Test("a cached VSIX alone is evidence for a remnants-only candidate")
+    func remnantsOnlyVSIXCache() throws {
+        let f = Fixture()
+        let code = f.editor("code")
+        try f.emptyRegistry(code)
+        let cache = code.userDataDirectory.appendingPathComponent("CachedExtensionVSIXs", isDirectory: true)
+        try f.write("x", to: cache.appendingPathComponent("Pub.Cached-1.2.3"))
+        try f.write("x", to: cache.appendingPathComponent("pub.other-extra-3"))
+        let app = try fixtureApp(f)
+        let apps = EditorExtensionCatalog(editors: [code], appLocator: { _ in app }).remnantsOnlyCandidates()
+        #expect(apps.map(\.bundleID) == ["editor-extension:code:pub.cached", "editor-extension:code:pub.other-extra"])
     }
 
     @Test("appLocator is injected per editor")

@@ -56,6 +56,7 @@ extension SmartUninstallerViewModel {
             // gone, so navigating back lands on a fresh list without a full
             // rescan. Idempotent: pruneUninstalledApps stat-checks each path.
             pruneUninstalledApps([prunedPlan.app])
+            removeExecutedRemnantsOnly(prunedPlan.app, result: result)
             // Hold the EventHorizonConsole on screen long enough for the
             // spaghettify swallow animation to play. Without this hold, fast
             // uninstalls (small apps, few items) transition straight to the

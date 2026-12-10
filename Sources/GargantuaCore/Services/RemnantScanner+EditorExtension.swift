@@ -4,11 +4,6 @@ extension RemnantScanner {
     static let extensionRuleTag = "extension_pack"
     static let sharedDataGuardTag = "shared_data_guard"
 
-    /// Extension ids named by `extension_pack` rules.
-    public var extensionPackIDs: Set<String> {
-        Set(rules.filter { Self.isExtensionRule($0) }.flatMap { $0.appliesTo?.extensionIDs ?? [] })
-    }
-
     static func isExtensionRule(_ rule: RemnantRule) -> Bool {
         rule.tags.contains(extensionRuleTag)
     }
