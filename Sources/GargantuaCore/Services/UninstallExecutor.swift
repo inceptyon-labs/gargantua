@@ -49,17 +49,25 @@ public struct UninstallExecutionResult: Sendable {
     public let dryRun: Bool
     public let privilegedItems: [ScanResult]
     public let auditWritten: Bool
+    /// Editor CLI commands that were (or, on a dry run, would be) run.
+    public let editorCommands: [String]
+    /// Shown when the editor is still running and keeps the extension loaded.
+    public let editorReloadNote: String?
 
     public init(
         cleanupResult: CleanupResult,
         dryRun: Bool,
         privilegedItems: [ScanResult],
-        auditWritten: Bool
+        auditWritten: Bool,
+        editorCommands: [String] = [],
+        editorReloadNote: String? = nil
     ) {
         self.cleanupResult = cleanupResult
         self.dryRun = dryRun
         self.privilegedItems = privilegedItems
         self.auditWritten = auditWritten
+        self.editorCommands = editorCommands
+        self.editorReloadNote = editorReloadNote
     }
 }
 
@@ -144,9 +152,12 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
     private let processTerminator: any RunningApplicationTerminating
     private let auditRecorder: any UninstallAuditRecording
     private let observer: (any ScanProgressObserving)?
-    private let pathExists: @Sendable (String) -> Bool
+    let pathExists: @Sendable (String) -> Bool
     private let isWritablePath: @Sendable (String) -> Bool
     let spotlightRuleRemover: any SpotlightRuleRemoving
+    let pathProcessTerminator: any PathProcessTerminating
+    let extensionUninstaller: any EditorExtensionUninstalling
+    let isEditorRunning: @Sendable (EditorExtensionReference) -> Bool
 
     public init(
         remover: any UninstallRemoving = WorkspaceUninstallRemover(),
@@ -156,7 +167,10 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
         observer: (any ScanProgressObserving)? = nil,
         pathExists: @escaping @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
         isWritablePath: @escaping @Sendable (String) -> Bool = { FileManager.default.isWritableFile(atPath: $0) },
-        spotlightRuleRemover: any SpotlightRuleRemoving = StoreSpotlightRuleRemover()
+        spotlightRuleRemover: any SpotlightRuleRemoving = StoreSpotlightRuleRemover(),
+        pathProcessTerminator: any PathProcessTerminating = DefaultPathProcessTerminator(),
+        extensionUninstaller: any EditorExtensionUninstalling = EditorExtensionCLIUninstaller(),
+        isEditorRunning: @escaping @Sendable (EditorExtensionReference) -> Bool = UninstallExecutor.isEditorAppRunning
     ) {
         self.remover = remover
         self.privilegedHelper = privilegedHelper
@@ -166,6 +180,18 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
         self.pathExists = pathExists
         self.isWritablePath = isWritablePath
         self.spotlightRuleRemover = spotlightRuleRemover
+        self.pathProcessTerminator = pathProcessTerminator
+        self.extensionUninstaller = extensionUninstaller
+        self.isEditorRunning = isEditorRunning
+    }
+
+    @Sendable
+    public static func isEditorAppRunning(_ reference: EditorExtensionReference) -> Bool {
+        guard let appPath = reference.editorAppPath else { return false }
+        let target = URL(fileURLWithPath: appPath).standardizedFileURL.path
+        return NSWorkspace.shared.runningApplications.contains {
+            $0.bundleURL?.standardizedFileURL.path == target
+        }
     }
 
     /// Return a copy with a progress observer attached.
@@ -178,7 +204,10 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
             observer: observer,
             pathExists: pathExists,
             isWritablePath: isWritablePath,
-            spotlightRuleRemover: spotlightRuleRemover
+            spotlightRuleRemover: spotlightRuleRemover,
+            pathProcessTerminator: pathProcessTerminator,
+            extensionUninstaller: extensionUninstaller,
+            isEditorRunning: isEditorRunning
         )
     }
 
@@ -195,7 +224,7 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
         let items = plan.allItems
         let scanItems = items.map { $0.toScanResult() }
         if options.dryRun {
-            return dryRunResult(items: scanItems)
+            return dryRunResult(items: scanItems, editorCommands: editorInvocations(for: plan).map(\.displayCommand))
         }
 
         // A real run destroys files, so the caller has to prove the license
@@ -220,12 +249,17 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
             )
         }
 
+        // Editor extensions: stop processes running from the planned paths
+        // (e.g. a language server), then let the editor's CLI remove the
+        // extension so its registry stays consistent.
+        let editorPhase = await runEditorExtensionPhase(plan: plan, items: items, options: options)
+
         // Spotlight-rule remnants are preference entries, not files — partition
         // them out before the Trash/privileged split so they never reach
         // `moveToTrash`, then remove them through cfprefsd below.
         let spotlightRemnants = items.filter { $0.category == .spotlightRules }
         let fileScanItems = items
-            .filter { $0.category != .spotlightRules }
+            .filter { $0.category != .spotlightRules && !editorPhase.removedPaths.contains($0.path) }
             .map { $0.toScanResult() }
         let privileged = fileScanItems.filter(requiresPrivilegedHelper)
         let ordinary = fileScanItems.filter { !requiresPrivilegedHelper($0) }
@@ -233,7 +267,7 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
 
         // A halt (task cancellation) stops before the next item and skips the
         // Spotlight and admin-helper phases; what already ran is kept and audited.
-        var itemResults: [CleanupItemResult] = []
+        var itemResults: [CleanupItemResult] = editorPhase.results
         for item in ordinary {
             if Task.isCancelled { break }
             let result = await remover.moveToTrash(
@@ -278,7 +312,9 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
             cleanupResult: cleanupResult,
             dryRun: false,
             privilegedItems: privileged,
-            auditWritten: auditWritten
+            auditWritten: auditWritten,
+            editorCommands: editorPhase.commands,
+            editorReloadNote: editorPhase.reloadNote
         )
     }
 
@@ -320,7 +356,7 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
         }
     }
 
-    private func dryRunResult(items: [ScanResult]) -> UninstallExecutionResult {
+    private func dryRunResult(items: [ScanResult], editorCommands: [String]) -> UninstallExecutionResult {
         let itemResults = items.map { item in
             CleanupItemResult(item: item, succeeded: true)
         }
@@ -328,7 +364,8 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
             cleanupResult: CleanupResult(itemResults: itemResults, cleanupMethod: .trash),
             dryRun: true,
             privilegedItems: items.filter(requiresPrivilegedHelper),
-            auditWritten: false
+            auditWritten: false,
+            editorCommands: editorCommands
         )
     }
 

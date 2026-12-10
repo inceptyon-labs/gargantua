@@ -80,3 +80,41 @@ final class SpySpotlightRuleRemover: SpotlightRuleRemoving, @unchecked Sendable 
         removed.append(bundleID)
     }
 }
+
+final class SpyPathProcessTerminator: PathProcessTerminating, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _calls: [[String]] = []
+
+    var calls: [[String]] { lock.withLock { _calls } }
+
+    func terminateProcesses(under paths: [String], timeout _: TimeInterval) async -> [Int32] {
+        lock.withLock { _calls.append(paths) }
+        return []
+    }
+
+    func processes(under _: [String]) -> [RawProcessSample] { [] }
+}
+
+final class SpyEditorExtensionUninstaller: EditorExtensionUninstalling, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _uninstallCalls = 0
+    var result = true
+    var invocationList: [EditorCLIInvocation] = [
+        EditorCLIInvocation(
+            executable: URL(fileURLWithPath: "/Applications/Code.app/Contents/Resources/app/bin/code"),
+            arguments: ["--uninstall-extension", "amazonwebservices.amazon-q-vscode"]
+        ),
+    ]
+    /// Called inside `uninstall`, e.g. to simulate the CLI deleting the folder.
+    var onUninstall: (@Sendable () -> Void)?
+
+    var uninstallCalls: Int { lock.withLock { _uninstallCalls } }
+
+    func invocations(for _: EditorExtensionReference) -> [EditorCLIInvocation] { invocationList }
+
+    func uninstall(_: EditorExtensionReference) -> Bool {
+        lock.withLock { _uninstallCalls += 1 }
+        onUninstall?()
+        return result
+    }
+}
