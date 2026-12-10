@@ -129,8 +129,9 @@ public struct RemnantRuleParser: Sendable {
         }
         let bundleIDs = optionalStringArray("bundle_ids", from: scopeMapping)
         let excludeBundleIDs = optionalStringArray("exclude_bundle_ids", from: scopeMapping)
-        if bundleIDs.isEmpty && excludeBundleIDs.isEmpty { return nil }
-        return AppScope(bundleIDs: bundleIDs, excludeBundleIDs: excludeBundleIDs)
+        let extensionIDs = optionalStringArray("extension_ids", from: scopeMapping).map { $0.lowercased() }
+        if bundleIDs.isEmpty && excludeBundleIDs.isEmpty && extensionIDs.isEmpty { return nil }
+        return AppScope(bundleIDs: bundleIDs, excludeBundleIDs: excludeBundleIDs, extensionIDs: extensionIDs)
     }
 
     // MARK: - Node Helpers

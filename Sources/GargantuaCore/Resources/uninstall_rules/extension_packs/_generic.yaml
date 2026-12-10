@@ -1,0 +1,43 @@
+# Editor extension uninstall rules — generic leftovers
+#
+# These rules run only for editor extension items (VS Code family), never for
+# apps. Tokens: {extensionID} (lowercased publisher.name), {editorUserData}
+# (e.g. ~/Library/Application Support/Code) and {editorExtensionsDir}.
+remnant_rules:
+
+  - id: ext_global_storage
+    name: Extension global storage
+    category: support_files
+    path_templates:
+      - "{editorUserData}/User/globalStorage/{extensionID}"
+    safety: review
+    confidence: 85
+    explanation: Settings and state this extension stored for the editor.
+    source:
+      name: Editor extension
+    tags: [extension_pack, editor_extension]
+
+  - id: ext_workspace_storage
+    name: Extension workspace storage
+    category: support_files
+    path_templates:
+      - "{editorUserData}/User/workspaceStorage/*/{extensionID}"
+    safety: review
+    confidence: 80
+    explanation: Per-workspace data this extension stored.
+    source:
+      name: Editor extension
+    tags: [extension_pack, editor_extension]
+
+  - id: ext_cached_vsix
+    name: Cached extension packages
+    category: caches
+    path_templates:
+      - "{editorUserData}/CachedExtensionVSIXs/{extensionID}-*"
+    safety: safe
+    confidence: 95
+    explanation: Downloaded install packages the editor keeps for this extension.
+    source:
+      name: Editor extension
+    regenerates: true
+    tags: [extension_pack, editor_extension]

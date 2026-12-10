@@ -134,9 +134,14 @@ public struct AppScope: Codable, Sendable, Equatable {
     /// Deny-list of bundle IDs the rule must skip.
     public let excludeBundleIDs: [String]
 
-    public init(bundleIDs: [String] = [], excludeBundleIDs: [String] = []) {
+    /// Allow-list of lowercased editor extension ids (`publisher.name`) for
+    /// rules tagged `extension_pack`. Empty means every extension.
+    public let extensionIDs: [String]
+
+    public init(bundleIDs: [String] = [], excludeBundleIDs: [String] = [], extensionIDs: [String] = []) {
         self.bundleIDs = bundleIDs
         self.excludeBundleIDs = excludeBundleIDs
+        self.extensionIDs = extensionIDs
     }
 
     /// Whether this scope applies to an app with the given bundle ID.

@@ -23,13 +23,13 @@ struct RemnantRuleSetIntegrationTests {
     @Test("Expected number of remnant rule files loaded")
     func expectedFileCount() throws {
         let result = try loader.loadRules(from: rulesDirectory)
-        #expect(result.filesLoaded == 9)
+        #expect(result.filesLoaded == 11)
     }
 
     @Test("Expected number of remnant rules loaded")
     func expectedRuleCount() throws {
         let result = try loader.loadRules(from: rulesDirectory)
-        #expect(result.rules.count == 91)
+        #expect(result.rules.count == 97)
     }
 
     @Test("App packs scope every rule with applies_to.bundle_ids")

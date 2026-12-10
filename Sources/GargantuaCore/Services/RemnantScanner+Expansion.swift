@@ -15,6 +15,11 @@ public extension RemnantScanner {
         guard !template.contains("{teamID}") || app.teamIdentifier?.isEmpty == false else {
             return []
         }
+        let usesExtensionToken = extensionTokens.contains { template.contains($0) }
+        let usesAppToken = ["{bundleID}", "{bundleName}", "{appName", "{teamID}"].contains { template.contains($0) }
+        if app.editorExtension == nil ? usesExtensionToken : usesAppToken {
+            return []
+        }
 
         let replacements: [(token: String, values: [String])] = [
             ("{bundleID}", [app.bundleID]),
@@ -48,10 +53,12 @@ public extension RemnantScanner {
             }
         }
 
+        let substituted = substituteExtensionTokens(in: expanded, for: app.editorExtension)
+
         // Defense in depth: never emit a candidate that still contains a `..`
         // component after tilde expansion, even if a future template or token
         // slips one past the per-value filter above.
-        return unique(expanded.map { ($0 as NSString).expandingTildeInPath })
+        return unique(substituted.map { ($0 as NSString).expandingTildeInPath })
             .filter { !pathContainsParentTraversal($0) }
     }
 
@@ -82,6 +89,24 @@ public extension RemnantScanner {
 }
 
 extension RemnantScanner {
+    private static let extensionTokens = ["{extensionID}", "{editorUserData}", "{editorExtensionsDir}"]
+
+    /// Fills the extension tokens. The id goes through the same sanitizer as app
+    /// names; the two directories are absolute paths and must not contain `..`.
+    private static func substituteExtensionTokens(in templates: [String], for reference: EditorExtensionReference?) -> [String] {
+        guard let reference else { return templates }
+        return templates.compactMap { candidate in
+            guard extensionTokens.contains(where: candidate.contains) else { return candidate }
+            guard let id = safeVariant(reference.extensionID),
+                  !pathContainsParentTraversal(reference.userDataDirectory),
+                  !pathContainsParentTraversal(reference.extensionsDirectory) else { return nil }
+            return candidate
+                .replacingOccurrences(of: "{extensionID}", with: id)
+                .replacingOccurrences(of: "{editorUserData}", with: reference.userDataDirectory)
+                .replacingOccurrences(of: "{editorExtensionsDir}", with: reference.extensionsDirectory)
+        }
+    }
+
     private static func bundleDerivedVariants(for app: AppInfo) -> [String] {
         let parts = app.bundleID
             .split(separator: ".")

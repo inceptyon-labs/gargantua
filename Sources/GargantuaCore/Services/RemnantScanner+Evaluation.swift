@@ -103,7 +103,7 @@ extension RemnantScanner {
     }
 
     static func rulePriority(_ rule: RemnantRule) -> Int {
-        rule.tags.contains("app_pack") ? 0 : 1
+        rule.tags.contains("app_pack") || isScopedExtensionRule(rule) ? 0 : 1
     }
 
     fileprivate static func isExcluded(_ url: URL, excludes: [String]) -> Bool {

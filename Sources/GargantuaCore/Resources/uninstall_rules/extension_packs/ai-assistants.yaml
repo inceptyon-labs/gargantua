@@ -1,0 +1,57 @@
+# AI assistant editor extensions — data kept outside the editor folders
+#
+# Rules run only for the listed extension ids. Because these paths live outside
+# the editor's own folders, the shared-data guard holds them back when another
+# editor or sibling extension still uses them. Never add a template for ~/.aws
+# itself: it holds credentials shared with the AWS CLI.
+remnant_rules:
+
+  - id: amazon_q_language_servers
+    name: Amazon Q language servers
+    category: caches
+    path_templates:
+      - "~/Library/Caches/aws/toolkits/language-servers/AmazonQ"
+    safety: review
+    confidence: 90
+    explanation: Amazon Q language server and the Node runtime it downloads (often hundreds of MB).
+    source:
+      name: Amazon Q
+    applies_to:
+      extension_ids:
+        - amazonwebservices.amazon-q-vscode
+        - amazonwebservices.aws-toolkit-vscode
+    regenerates: true
+    tags: [extension_pack, ai_assistant]
+
+  - id: amazon_q_user_data
+    name: Amazon Q user data
+    category: support_files
+    path_templates:
+      - "~/.aws/amazonq"
+    safety: review
+    confidence: 70
+    explanation: Amazon Q chat history, agents and MCP settings. The Amazon Q command-line tool also uses this folder; keep it if you use that.
+    source:
+      name: Amazon Q
+    applies_to:
+      extension_ids:
+        - amazonwebservices.amazon-q-vscode
+        - amazonwebservices.aws-toolkit-vscode
+    tags: [extension_pack, ai_assistant]
+
+  - id: cline_family_data
+    name: Cline family data
+    category: support_files
+    path_templates:
+      - "~/.cline"
+    safety: review
+    confidence: 70
+    explanation: Cline task history and settings.
+    source:
+      name: Cline
+    applies_to:
+      extension_ids:
+        - saoudrizwan.claude-dev
+        - rooveterinaryinc.roo-cline
+        - kilocode.kilo-code
+    tags: [extension_pack, ai_assistant]

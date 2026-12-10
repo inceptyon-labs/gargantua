@@ -105,7 +105,7 @@ public struct RemnantScanner: UninstallPlanning, Sendable {
         let applicable = rules
             .enumerated()
             .filter { _, rule in
-                rule.appliesTo?.matches(bundleID: app.bundleID) ?? true
+                Self.ruleApplies(rule, to: app)
             }
             .sorted { lhs, rhs in
                 let lhsPriority = Self.rulePriority(lhs.element)
@@ -120,7 +120,11 @@ public struct RemnantScanner: UninstallPlanning, Sendable {
 
         for rule in applicable {
             let evaluation = evaluate(rule: rule, app: app)
-            for item in evaluation.items
+            var found = evaluation.items
+            if let reference = app.editorExtension {
+                found = Self.applySharedDataGuard(to: found, rule: rule, reference: reference)
+            }
+            for item in found
                 where seenPaths.insert(item.path).inserted {
                 remnants.append(item)
                 observer?.didEmit(ScanProgressEvent(
@@ -129,14 +133,16 @@ public struct RemnantScanner: UninstallPlanning, Sendable {
                     bytes: item.size
                 ))
             }
-            if rule.tags.contains("app_pack") {
+            if rule.tags.contains("app_pack") || Self.isScopedExtensionRule(rule) {
                 seenPaths.formUnion(evaluation.reservedPaths)
             }
         }
 
-        appendSetappSiblingRemnants(into: &remnants, seenPaths: &seenPaths, for: app)
-        appendReceiptEvidence(into: &remnants, seenPaths: &seenPaths, for: app)
-        appendSpotlightRuleEvidence(into: &remnants, for: app)
+        if !app.isEditorExtension {
+            appendSetappSiblingRemnants(into: &remnants, seenPaths: &seenPaths, for: app)
+            appendReceiptEvidence(into: &remnants, seenPaths: &seenPaths, for: app)
+            appendSpotlightRuleEvidence(into: &remnants, for: app)
+        }
 
         let bundle = includeAppBundle ? Self.makeAppBundleItem(for: app) : nil
         if let bundle {

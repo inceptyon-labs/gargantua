@@ -46,6 +46,24 @@ extension RemnantScanner {
         let size = app.sizeOnDisk ?? metadata(at: path)?.size ?? 0
         guard size > 0 else { return nil }
 
+        if app.isEditorExtension {
+            return RemnantItem(
+                id: "app-bundle-\(app.bundleID)",
+                appBundleID: app.bundleID,
+                category: .other,
+                path: path,
+                size: size,
+                safety: .review,
+                confidence: 95,
+                explanation: "Extension folder selected for uninstall.",
+                source: SourceAttribution(name: app.name, bundleID: app.bundleID),
+                ruleID: "extension_folder",
+                lastAccessed: metadata(at: path)?.lastAccessed ?? app.lastUsedDate,
+                regenerates: false,
+                tags: ["extension_folder"]
+            ).recordingScanTimeAncestry()
+        }
+
         return RemnantItem(
             id: "app-bundle-\(app.bundleID)",
             appBundleID: app.bundleID,
