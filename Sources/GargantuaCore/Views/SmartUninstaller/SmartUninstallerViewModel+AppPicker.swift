@@ -17,13 +17,20 @@ extension SmartUninstallerViewModel {
     /// current `sort` selection. Recomputed on every access; the picker is at
     /// most a few hundred rows so a cache would be premature.
     public var visibleApps: [AppInfo] {
-        let filtered = apps.filter { app in
-            if !showSystemApps, app.isSystemApp { return false }
+        let source = scope == .apps ? apps : extensionItems
+        let filtered = source.filter { app in
+            if scope == .apps, !showSystemApps, app.isSystemApp { return false }
             guard !query.isEmpty else { return true }
             let needle = query.lowercased()
             if app.name.lowercased().contains(needle) { return true }
             if app.displayName?.lowercased().contains(needle) == true { return true }
             if app.bundleID.lowercased().contains(needle) { return true }
+            if let ext = app.editorExtension,
+               ext.extensionID.contains(needle)
+               || ext.publisher.lowercased().contains(needle)
+               || ext.editorName.lowercased().contains(needle) {
+                return true
+            }
             return false
         }
 
@@ -59,19 +66,37 @@ extension SmartUninstallerViewModel {
         pathStream.clear()
         phase = .loadingApps
         let scanner = observing(appScanner)
+        async let extensions = loadExtensionItems()
         let loaded = await scanner.scanApps()
+        let loadedExtensions = await extensions
         // If the user severed the tether mid-scan, severTether() has already
         // routed the phase — don't pivot to .pickingApp on top of it.
         guard !Task.isCancelled else { return }
         apps = loaded
+        extensionItems = loadedExtensions
         // Drop any checked bundle IDs that didn't survive the rescan so the
         // batch bar can't quietly omit them later — `startBatchUninstall`
         // filters by `apps.contains`, so without this prune a stale ID would
         // count toward the bar but never actually run.
-        let validBundleIDs = Set(loaded.map(\.bundleID))
+        let validBundleIDs = Set((loaded + loadedExtensions).map(\.bundleID))
         multiSelected = multiSelected.intersection(validBundleIDs)
         phase = .pickingApp
         startBackgroundCategoryCountScan()
+    }
+
+    /// Installed editor extensions plus leftovers-only candidates whose plan
+    /// finds something. Filesystem work, so it runs off the main actor.
+    private func loadExtensionItems() async -> [AppInfo] {
+        guard let catalog = extensionCatalog else { return [] }
+        let planner = self.planner
+        return await Task.detached {
+            let packIDs = (planner as? RemnantScanner)?.extensionPackIDs ?? []
+            let installed = catalog.installedExtensions()
+            let leftovers = catalog.remnantsOnlyCandidates(packExtensionIDs: packIDs).filter {
+                !planner.plan(for: $0, includeAppBundle: false).remnants.isEmpty
+            }
+            return installed + leftovers
+        }.value
     }
 
     /// Re-run the installed-app enumeration without resetting selections.
@@ -86,7 +111,7 @@ extension SmartUninstallerViewModel {
     /// button to clear out apps the user just uninstalled (or removed via
     /// Finder) without paying for a full enumeration.
     public func pruneMissingApps() {
-        pruneUninstalledApps(apps)
+        pruneUninstalledApps(apps + extensionItems)
     }
 
     // MARK: - Multi-select
@@ -151,7 +176,7 @@ extension SmartUninstallerViewModel {
         categoryCountTask = nil
         // Snapshot the apps list and planner so the detached task doesn't
         // observe later mutations.
-        let snapshot = apps
+        let snapshot = apps + extensionItems
         let planner = self.planner
         let weakSelf = WeakHolder(self)
         // Counts arrive one per app; apply them in batches so the picker
@@ -215,11 +240,12 @@ extension SmartUninstallerViewModel {
         let fm = FileManager.default
         let removedBundleIDs: Set<String> = Set(
             candidates
-                .filter { !fm.fileExists(atPath: $0.bundlePath) }
+                .filter { !$0.isRemnantsOnly && !fm.fileExists(atPath: $0.bundlePath) }
                 .map(\.bundleID)
         )
         guard !removedBundleIDs.isEmpty else { return }
         apps.removeAll { removedBundleIDs.contains($0.bundleID) }
+        extensionItems.removeAll { removedBundleIDs.contains($0.bundleID) }
         multiSelected.subtract(removedBundleIDs)
         for id in removedBundleIDs { categoryCounts.removeValue(forKey: id) }
     }

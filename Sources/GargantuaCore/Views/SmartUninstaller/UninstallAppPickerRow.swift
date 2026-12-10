@@ -121,7 +121,7 @@ struct UninstallPickerAppRow: View {
                     }
                 }
 
-                Text(app.bundleID)
+                Text(subtitle)
                     .font(GargantuaFonts.monoPath)
                     .foregroundStyle(GargantuaColors.ink3)
                     .lineLimit(1)
@@ -137,6 +137,13 @@ struct UninstallPickerAppRow: View {
             orbitColumn
                 .frame(width: UninstallPickerColumn.orbit, alignment: .center)
         }
+    }
+
+    private var subtitle: String {
+        guard let ext = app.editorExtension else { return app.bundleID }
+        if app.isRemnantsOnly { return "\(ext.editorName) · leftovers only" }
+        let version = ext.version.map { " · v\($0)" } ?? ""
+        return "\(ext.editorName) · \(ext.publisher)\(version)"
     }
 
     /// Trailing per-row Confidence Orbit. The signature Gargantua signal

@@ -18,6 +18,19 @@ public enum UninstallAppSort: String, CaseIterable, Sendable {
     }
 }
 
+/// Which list the Smart Uninstaller picker shows.
+public enum UninstallPickerScope: String, CaseIterable, Sendable {
+    case apps
+    case extensions
+
+    public var label: String {
+        switch self {
+        case .apps: "Apps"
+        case .extensions: "Extensions"
+        }
+    }
+}
+
 /// Top-level phases of the Smart Uninstaller flow.
 public enum SmartUninstallerPhase: Sendable {
     /// Initial state before the installed-app list has been fetched.
@@ -66,6 +79,17 @@ public final class SmartUninstallerViewModel {
     public private(set) var sortAscending: Bool = UninstallAppSort.name.defaultAscending
     public var showSystemApps: Bool = false
 
+    /// Editor extensions (installed, and leftovers-only) shown in the Extensions scope.
+    public internal(set) var extensionItems: [AppInfo] = []
+
+    /// Which list the picker shows. Switching clears the batch selection so
+    /// checked rows from the other list can't ride along unseen.
+    public var scope: UninstallPickerScope = .apps {
+        didSet {
+            if scope != oldValue { multiSelected = [] }
+        }
+    }
+
     /// Bundle IDs the user has checked in the picker for batch uninstall.
     public internal(set) var multiSelected: Set<String> = []
 
@@ -107,6 +131,7 @@ public final class SmartUninstallerViewModel {
     let appScanner: any AppScanning
     let planner: any UninstallPlanning
     let executor: any UninstallExecuting
+    let extensionCatalog: EditorExtensionCatalog?
     let authorizationProvider: @MainActor @Sendable () -> UninstallAuthorization?
     /// Delay between successful execution and the summary transition. Tunes
     /// how long the EventHorizonConsole stays visible so the spaghettify
@@ -122,6 +147,7 @@ public final class SmartUninstallerViewModel {
         appScanner: any AppScanning,
         planner: any UninstallPlanning,
         executor: any UninstallExecuting,
+        extensionCatalog: EditorExtensionCatalog? = nil,
         authorizationProvider: @escaping @MainActor @Sendable () -> UninstallAuthorization? = { nil },
         pathStream: PathStreamViewModel = PathStreamViewModel(),
         postExecutionLinger: TimeInterval = 0.75
@@ -129,6 +155,7 @@ public final class SmartUninstallerViewModel {
         self.appScanner = appScanner
         self.planner = planner
         self.executor = executor
+        self.extensionCatalog = extensionCatalog
         self.authorizationProvider = authorizationProvider
         self.pathStream = pathStream
         self.postExecutionLinger = postExecutionLinger

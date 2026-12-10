@@ -3,13 +3,28 @@ import SwiftUI
 extension UninstallAppPickerView {
     @ViewBuilder
     var emptyState: some View {
-        if viewModel.apps.isEmpty {
+        if viewModel.scope == .extensions, viewModel.extensionItems.isEmpty {
+            emptyStateNoExtensions
+        } else if viewModel.scope == .apps, viewModel.apps.isEmpty {
             emptyStateNoApps
         } else if !viewModel.query.isEmpty {
             emptyStateNoMatches
         } else {
             emptyStateAllFiltered
         }
+    }
+
+    var emptyStateNoExtensions: some View {
+        VStack(spacing: GargantuaSpacing.space2) {
+            Image(systemName: "puzzlepiece.extension")
+                .font(.system(size: 28))
+                .foregroundStyle(GargantuaColors.ink4)
+
+            Text("No editor extensions found.")
+                .font(GargantuaFonts.heading)
+                .foregroundStyle(GargantuaColors.ink2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     var emptyStateNoApps: some View {

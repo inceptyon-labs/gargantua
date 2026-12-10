@@ -31,6 +31,9 @@ extension SmartUninstallerView {
             if let note = LoginItemsTrashNote.message(for: [result]) {
                 LoginItemsTrashNote(message: note)
             }
+            if let note = result.editorReloadNote {
+                EditorReloadNote(message: note)
+            }
             Spacer()
         }
         .padding(GargantuaSpacing.space6)
@@ -70,6 +73,9 @@ extension SmartUninstallerView {
             }
             if let note = LoginItemsTrashNote.message(for: results) {
                 LoginItemsTrashNote(message: note)
+            }
+            if let note = results.lazy.compactMap(\.editorReloadNote).first {
+                EditorReloadNote(message: note)
             }
             Spacer()
         }

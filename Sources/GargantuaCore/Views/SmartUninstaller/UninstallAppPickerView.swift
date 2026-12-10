@@ -15,6 +15,8 @@ struct UninstallAppPickerView: View {
 
             SpotlightOrphanRulesPanel()
 
+            scopePicker
+
             toolbar
 
             Rectangle()
@@ -101,22 +103,36 @@ struct UninstallAppPickerView: View {
         .padding(.bottom, GargantuaSpacing.space3)
     }
 
+    private var scopePicker: some View {
+        GargantuaSegmentedPicker(
+            selection: $viewModel.scope,
+            options: UninstallPickerScope.allCases.map { (value: $0, label: $0.label) },
+            accessibilityLabel: "Item type"
+        )
+        .frame(width: 200)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, GargantuaSpacing.space5)
+        .padding(.top, GargantuaSpacing.space2)
+    }
+
     private var toolbar: some View {
         HStack(spacing: GargantuaSpacing.space3) {
             UninstallPickerSearchField(text: $viewModel.query, focus: $isSearchFocused)
                 .frame(maxWidth: 320)
 
-            Toggle(isOn: $viewModel.showSystemApps) {
-                Text("Show system apps")
-                    .font(GargantuaFonts.caption)
-                    .foregroundStyle(GargantuaColors.ink2)
+            if viewModel.scope == .apps {
+                Toggle(isOn: $viewModel.showSystemApps) {
+                    Text("Show system apps")
+                        .font(GargantuaFonts.caption)
+                        .foregroundStyle(GargantuaColors.ink2)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
 
             Spacer()
 
-            Text("\(viewModel.visibleApps.count) of \(viewModel.apps.count)")
+            Text("\(viewModel.visibleApps.count) of \(viewModel.scope == .apps ? viewModel.apps.count : viewModel.extensionItems.count)")
                 .font(GargantuaFonts.caption)
                 .foregroundStyle(GargantuaColors.ink3)
 

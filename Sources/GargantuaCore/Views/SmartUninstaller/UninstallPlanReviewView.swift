@@ -13,6 +13,7 @@ struct UninstallPlanReviewView: View {
     let onBack: () -> Void
 
     @State private var collapsedCategories: Set<RemnantCategory> = []
+    @State private var extensionPreview = EditorExtensionPlanPreview()
 
     private var plan: UninstallPlan? { viewModel.currentPlan }
 
@@ -25,7 +26,12 @@ struct UninstallPlanReviewView: View {
                     onBack: onBack
                 )
 
-                if plan.app.isRunning, isAppBundleSelected(plan: plan) {
+                if plan.app.isEditorExtension {
+                    EditorExtensionBanner(
+                        preview: extensionPreview,
+                        showsCommands: isAppBundleSelected(plan: plan)
+                    )
+                } else if plan.app.isRunning, isAppBundleSelected(plan: plan) {
                     runningBanner(app: plan.app)
                 }
 
@@ -45,6 +51,10 @@ struct UninstallPlanReviewView: View {
                 }
 
                 footer()
+            }
+            .task(id: plan.id) {
+                guard plan.app.isEditorExtension else { return }
+                extensionPreview = await Task.detached { EditorExtensionPlanPreview.compute(for: plan) }.value
             }
         } else {
             EmptyView()

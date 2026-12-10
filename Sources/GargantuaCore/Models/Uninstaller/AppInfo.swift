@@ -60,6 +60,9 @@ public struct AppInfo: Codable, Sendable, Identifiable, Equatable {
 
     public var isEditorExtension: Bool { editorExtension != nil }
 
+    /// An editor extension that is no longer installed but still has data on disk.
+    public var isRemnantsOnly: Bool { bundlePath.isEmpty }
+
     public init(
         bundleID: String,
         name: String,

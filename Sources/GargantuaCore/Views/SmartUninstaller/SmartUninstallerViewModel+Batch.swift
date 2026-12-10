@@ -29,7 +29,7 @@ extension SmartUninstallerViewModel {
     /// dedicated "ready to confirm" phase.
     public func startBatchUninstall() async {
         let bundleIDs = multiSelected
-        let appsToScan = apps.filter { bundleIDs.contains($0.bundleID) }
+        let appsToScan = (apps + extensionItems).filter { bundleIDs.contains($0.bundleID) }
         guard !appsToScan.isEmpty else { return }
 
         pathStream.clear()

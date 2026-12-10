@@ -27,6 +27,7 @@ extension SmartUninstallerView {
                 privilegedHelper: XPCPrivilegedUninstallHelper(),
                 observer: stream
             ),
+            extensionCatalog: EditorExtensionCatalog(),
             authorizationProvider: { .privilegedHelperApproved },
             pathStream: stream
         )
