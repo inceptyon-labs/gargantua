@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.3] - 2026-12-10
+
+### Added
+
+- **Editor extension cleanup in Deep Clean.** Deep Clean now scans editor extension folders for leftover files and offers folders that no installed editor has registered. Editors that share one extensions folder are treated as a single editor.
+- **Protection for extensions that may be in use.** Extension folders that an editor may still be using are held back from the cleanup list.
+- **Old JetBrains and Android Studio settings folders.** Deep Clean checks which JetBrains IDE versions are installed and offers settings folders left behind by older versions. When several folders tie for newest, it keeps all of them if any was used recently.
+- **Editor extensions in Smart Uninstaller.** Smart Uninstaller lists installed editor extensions and removes them through the editor's own command-line tool. Extension rows refresh without switching the selected editor.
+- **Extension leftovers planned with packs.** Uninstalling an extension also plans removal of its leftover files, together with any extension packs it belongs to. Built-in extensions and leftovers that don't exist on disk are skipped.
+
 ## [0.5.2] - 2026-12-02
 
 ### Fixed
