@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.4] - 2026-12-12
+
+### Changed
+
+- **Updated YAML parser.** The bundled Yams library moves from 6.2.2 to 6.3.0.
+
+### Fixed
+
+- **CLI detection from Finder.** Detect now finds the Claude Code and Codex CLIs in common install locations even when Gargantua is opened from Finder.
+- **Clear folder-path errors.** Choosing a folder as the CLI path is now reported as a folder right away, instead of passing detection and failing at run time.
+- **npm-installed Claude Code in Agent Run.** Agent Run adds the CLI's folder to PATH, so an npm-installed `claude` can find Node.
+- **Readable run failures.** A failed run now shows Claude Code's own error after the exit status, with a `/login` hint for sign-in problems.
+
 ## [0.5.3] - 2026-12-10
 
 ### Added
