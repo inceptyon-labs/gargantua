@@ -36,8 +36,9 @@ public final class FoundationClaudeCodeProcessExecutor: ClaudeCodeAgentProcessEx
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
-        process.environment = ProcessInfo.processInfo.environment
-            .filter { !$0.key.hasPrefix("DYLD_") }
+        // childEnvironment also puts the CLI's folder on PATH, so an npm-installed `claude`
+        // (`#!/usr/bin/env node`) finds node when Gargantua was opened from Finder.
+        process.environment = ProcessSpawner.childEnvironment(for: executable)
             .merging(environment) { _, new in new }
         process.currentDirectoryURL = workingDirectory
 

@@ -105,7 +105,8 @@ struct CodexCLIResolverTests {
     func notFoundOnEmptyPath() {
         let resolver = CodexCLIResolver(
             environment: ["PATH": ""],
-            fileManager: .default
+            fileManager: .default,
+            standardLocations: []
         )
         #expect(throws: CodexAgentError.cliNotFound) {
             try resolver.resolve(configuration: CodexAgentConfiguration())

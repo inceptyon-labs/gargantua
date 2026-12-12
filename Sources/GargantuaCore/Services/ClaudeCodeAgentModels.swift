@@ -128,6 +128,8 @@ public enum ClaudeCodeAgentError: Error, LocalizedError, Equatable {
     case cliNotFound
     /// The configured CLI path exists but is not executable.
     case cliNotExecutable(String)
+    /// The configured CLI path is a folder, not the `claude` program.
+    case cliIsFolder(String)
     /// Writing the per-session MCP configuration file failed.
     case mcpConfigWriteFailed(String)
     /// The agent process exited with a non-zero status.
@@ -142,6 +144,8 @@ public enum ClaudeCodeAgentError: Error, LocalizedError, Equatable {
             "Claude Code CLI was not found. Install Claude Code or set the path to the claude executable."
         case .cliNotExecutable(let path):
             "Claude Code CLI is not executable at \(path)."
+        case .cliIsFolder(let path):
+            "\(path) is a folder. Set the path to the claude program itself, such as ~/.local/bin/claude (run `which claude` in Terminal to find it)."
         case .mcpConfigWriteFailed(let message):
             "Could not write Claude Code MCP configuration: \(message)"
         case .processFailed(let exitCode):
@@ -156,14 +160,18 @@ public struct ClaudeCodeCLIResolver: @unchecked Sendable {
     public var environment: [String: String]
     /// File manager used for existence and executability checks.
     public var fileManager: FileManager
+    /// Install locations searched after `PATH`; nil for the standard ones.
+    public var standardLocations: [String]?
 
     /// Creates a resolver using the supplied environment and file manager.
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        standardLocations: [String]? = nil
     ) {
         self.environment = environment
         self.fileManager = fileManager
+        self.standardLocations = standardLocations
     }
 
     /// Returns a URL for the `claude` executable, preferring the configured path.
@@ -172,22 +180,23 @@ public struct ClaudeCodeCLIResolver: @unchecked Sendable {
             guard fileManager.fileExists(atPath: configured) else {
                 throw ClaudeCodeAgentError.cliNotFound
             }
+            guard !CLIExecutableLookup.isFolder(configured, fileManager: fileManager) else {
+                throw ClaudeCodeAgentError.cliIsFolder(configured)
+            }
             guard fileManager.isExecutableFile(atPath: configured) else {
                 throw ClaudeCodeAgentError.cliNotExecutable(configured)
             }
             return URL(fileURLWithPath: configured)
         }
 
-        let pathValue = environment["PATH"] ?? ""
-        for directory in pathValue.split(separator: ":", omittingEmptySubsequences: true) {
-            let candidate = URL(fileURLWithPath: String(directory))
-                .appendingPathComponent("claude")
-                .path
-            if fileManager.isExecutableFile(atPath: candidate) {
-                return URL(fileURLWithPath: candidate)
-            }
+        if let found = CLIExecutableLookup.find(
+            "claude",
+            environment: environment,
+            standardLocations: standardLocations,
+            fileManager: fileManager
+        ) {
+            return found
         }
-
         throw ClaudeCodeAgentError.cliNotFound
     }
 }

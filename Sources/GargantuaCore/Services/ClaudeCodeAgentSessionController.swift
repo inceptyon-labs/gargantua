@@ -170,7 +170,7 @@ public final class ClaudeCodeAgentSessionController: ObservableObject {
                     if self.status == .cancelled || taskWasCancelled {
                         self.status = .cancelled
                     } else {
-                        self.status = result.exitCode == 0 ? .completed : .failed("Claude Code exited with status \(result.exitCode).")
+                        self.status = result.exitCode == 0 ? .completed : .failed(self.failureMessage(exitCode: result.exitCode))
                     }
                     self.approvalGates = self.merge(existing: self.approvalGates, incoming: result.approvalGates)
                     // The agent's prompt asks it to end with a dry-run

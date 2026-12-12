@@ -101,6 +101,7 @@ public enum CodexAgentError: Error, LocalizedError, Equatable {
     case disabled
     case cliNotFound
     case cliNotExecutable(String)
+    case cliIsFolder(String)
 
     public var errorDescription: String? {
         switch self {
@@ -110,6 +111,8 @@ public enum CodexAgentError: Error, LocalizedError, Equatable {
             return "Codex CLI was not found. Install codex (`npm i -g @openai/codex`) or set the path explicitly."
         case .cliNotExecutable(let path):
             return "Codex CLI is not executable at \(path)."
+        case .cliIsFolder(let path):
+            return "\(path) is a folder. Set the path to the codex program itself (run `which codex` in Terminal to find it)."
         }
     }
 }
@@ -118,13 +121,17 @@ public enum CodexAgentError: Error, LocalizedError, Equatable {
 public struct CodexCLIResolver: @unchecked Sendable {
     public var environment: [String: String]
     public var fileManager: FileManager
+    /// Install locations searched after `PATH`; nil for the standard ones.
+    public var standardLocations: [String]?
 
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        standardLocations: [String]? = nil
     ) {
         self.environment = environment
         self.fileManager = fileManager
+        self.standardLocations = standardLocations
     }
 
     public func resolve(configuration: CodexAgentConfiguration) throws -> URL {
@@ -132,19 +139,21 @@ public struct CodexCLIResolver: @unchecked Sendable {
             guard fileManager.fileExists(atPath: configured) else {
                 throw CodexAgentError.cliNotFound
             }
+            guard !CLIExecutableLookup.isFolder(configured, fileManager: fileManager) else {
+                throw CodexAgentError.cliIsFolder(configured)
+            }
             guard fileManager.isExecutableFile(atPath: configured) else {
                 throw CodexAgentError.cliNotExecutable(configured)
             }
             return URL(fileURLWithPath: configured)
         }
-        let pathValue = environment["PATH"] ?? ""
-        for directory in pathValue.split(separator: ":", omittingEmptySubsequences: true) {
-            let candidate = URL(fileURLWithPath: String(directory))
-                .appendingPathComponent("codex")
-                .path
-            if fileManager.isExecutableFile(atPath: candidate) {
-                return URL(fileURLWithPath: candidate)
-            }
+        if let found = CLIExecutableLookup.find(
+            "codex",
+            environment: environment,
+            standardLocations: standardLocations,
+            fileManager: fileManager
+        ) {
+            return found
         }
         throw CodexAgentError.cliNotFound
     }
