@@ -1,32 +1,22 @@
 name: CodeQL
 
-# Advanced setup, replacing the repository's CodeQL default setup, because
-# default setup cannot build this package: Swift analysis has to trace a real
-# build, and that build needs Xcode 26.4+ (mlx-swift declares
-# swift-tools-version 6.3) plus the Metal Toolchain for mlx-swift's
-# BuildMetallibPlugin. The Objective-C shim (GargantuaAppKitShims) is not
-# analyzed: CodeQL's C/C++ extractor does not support Objective-C.
-#
-# The workflow scan runs on every push and pull request. The Swift scan runs
-# weekly and on demand only: tracing the build, dependencies included, takes
-# about 70 minutes on a macOS runner.
+# Scans the GitHub Actions workflows only. A Swift scan ran here weekly until
+# 2026-12 and was removed: CodeQL's Swift extractor is x86_64-only, its tracer
+# runs the whole build (mlx-swift and the other dependencies) under Rosetta,
+# and the traced build ran the 7 GB macOS runner out of memory in 4 of 5 runs.
 
 on:
   push:
     branches:
       - main
   pull_request:
-  schedule:
-    - cron: "23 7 * * 1" # Mondays 07:23 UTC
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# The event is part of the group so a push to main never queues behind the
-# weekly Swift scan.
 concurrency:
-  group: codeql-${{ github.ref }}-${{ github.event_name }}
+  group: codeql-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -54,52 +44,3 @@ jobs:
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:actions"
-
-  analyze-swift:
-    name: Analyze (swift)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
-    # 68 minutes of tracing on a normal runner; a slow one passed 120.
-    timeout-minutes: 180
-    permissions:
-      contents: read
-      security-events: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # CodeQL supports Swift 5.4 through 6.3. latest-stable would move this
-      # job to Swift 6.4 as soon as the runner image ships Xcode 27, and the
-      # extractor would stop working, so it stays on the Xcode 26 line (26.4
-      # or newer for mlx-swift) until CodeQL supports the next compiler.
-      - name: Select Xcode 26
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: "^26.4"
-
-      - name: Install Metal Toolchain
-        run: |
-          swift --version
-          xcodebuild -downloadComponent MetalToolchain
-
-      # Fetch dependencies before tracing starts, so the traced build is
-      # compilation only and not the git clones.
-      - name: Resolve packages
-        run: swift package resolve
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          languages: swift
-          build-mode: manual
-
-      - name: Build
-        run: swift build
-
-      - name: Analyze
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          category: "/language:swift"
