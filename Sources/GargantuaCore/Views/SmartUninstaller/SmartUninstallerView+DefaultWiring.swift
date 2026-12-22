@@ -28,6 +28,7 @@ extension SmartUninstallerView {
                 observer: stream
             ),
             extensionCatalog: EditorExtensionCatalog(),
+            vendorRunner: VendorUninstallRunner(),
             authorizationProvider: { .privilegedHelperApproved },
             pathStream: stream
         )

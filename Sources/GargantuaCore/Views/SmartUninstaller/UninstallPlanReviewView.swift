@@ -14,6 +14,7 @@ struct UninstallPlanReviewView: View {
 
     @State private var collapsedCategories: Set<RemnantCategory> = []
     @State private var extensionPreview = EditorExtensionPlanPreview()
+    @State private var confirmingVendorRun = false
 
     private var plan: UninstallPlan? { viewModel.currentPlan }
 
@@ -35,6 +36,14 @@ struct UninstallPlanReviewView: View {
                     runningBanner(app: plan.app)
                 }
 
+                VendorUninstallBanner(
+                    appName: plan.app.displayName ?? plan.app.name,
+                    uninstaller: viewModel.vendorUninstaller,
+                    notice: viewModel.vendorNotice,
+                    hasLeftovers: !plan.allItems.isEmpty,
+                    onRun: { confirmingVendorRun = true }
+                )
+
                 ScrollView {
                     VStack(alignment: .leading, spacing: GargantuaSpacing.space4) {
                         if let bundle = plan.appBundle {
@@ -50,7 +59,22 @@ struct UninstallPlanReviewView: View {
                     .padding(GargantuaSpacing.space5)
                 }
 
-                footer()
+                footer(isEmpty: plan.allItems.isEmpty)
+            }
+            .alert(
+                "Run \(plan.app.displayName ?? plan.app.name)'s own uninstaller?",
+                isPresented: $confirmingVendorRun,
+                presenting: viewModel.vendorUninstaller
+            ) { _ in
+                Button("Run Uninstaller", role: .destructive) {
+                    viewModel.runTracked { await viewModel.runVendorUninstaller() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { uninstaller in
+                Text(
+                    "“\(uninstaller.name)” is from \(uninstaller.developerName), and it decides what to delete. "
+                        + "Its deletions may be permanent, and Gargantua can't preview them or undo them."
+                )
             }
             .task(id: plan.id) {
                 extensionPreview = EditorExtensionPlanPreview()
@@ -196,7 +220,8 @@ struct UninstallPlanReviewView: View {
 
     // MARK: - Footer
 
-    private func footer() -> some View {
+    /// An empty plan, left when the vendor's uninstaller removed everything, only needs closing.
+    private func footer(isEmpty: Bool) -> some View {
         let selectedCount = viewModel.selectedIDs.count
         return VStack(spacing: 0) {
             Rectangle()
@@ -211,7 +236,7 @@ struct UninstallPlanReviewView: View {
                 Spacer()
 
                 Button(action: onBack) {
-                    Text("Cancel")
+                    Text(isEmpty ? "Done" : "Cancel")
                         .font(GargantuaFonts.label)
                         .foregroundStyle(GargantuaColors.ink)
                         .padding(.vertical, GargantuaSpacing.space2)
@@ -221,19 +246,21 @@ struct UninstallPlanReviewView: View {
                 }
                 .buttonStyle(.plain)
 
-                Button(action: onUninstallTapped) {
-                    Text(selectedCount == 1
-                        ? "Uninstall 1 item"
-                        : "Uninstall \(selectedCount) items")
-                        .font(GargantuaFonts.label)
-                        .foregroundStyle(.white)
-                        .padding(.vertical, GargantuaSpacing.space2)
-                        .padding(.horizontal, GargantuaSpacing.space4)
-                        .background(viewModel.canProceed ? GargantuaColors.accent : GargantuaColors.accent.opacity(0.4))
-                        .clipShape(RoundedRectangle(cornerRadius: GargantuaRadius.small))
+                if !isEmpty {
+                    Button(action: onUninstallTapped) {
+                        Text(selectedCount == 1
+                            ? "Uninstall 1 item"
+                            : "Uninstall \(selectedCount) items")
+                            .font(GargantuaFonts.label)
+                            .foregroundStyle(.white)
+                            .padding(.vertical, GargantuaSpacing.space2)
+                            .padding(.horizontal, GargantuaSpacing.space4)
+                            .background(viewModel.canProceed ? GargantuaColors.accent : GargantuaColors.accent.opacity(0.4))
+                            .clipShape(RoundedRectangle(cornerRadius: GargantuaRadius.small))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!viewModel.canProceed)
                 }
-                .buttonStyle(.plain)
-                .disabled(!viewModel.canProceed)
             }
             .padding(.horizontal, GargantuaSpacing.space5)
             .padding(.vertical, GargantuaSpacing.space3)
