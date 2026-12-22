@@ -45,6 +45,13 @@ public struct SmartUninstallerView: View {
                         onBack: { viewModel.reset() }
                     )
                     .transition(phaseTransition)
+                case .vendorUninstalling(let plan, let uninstaller):
+                    VendorUninstallWaitingView(
+                        viewModel: viewModel,
+                        appName: plan.app.displayName ?? plan.app.name,
+                        uninstaller: uninstaller
+                    )
+                    .transition(phaseTransition)
                 case .summary(_, let result):
                     summaryState(result: result)
                         .transition(phaseTransition)

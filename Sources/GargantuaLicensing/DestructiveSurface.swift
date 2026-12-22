@@ -35,6 +35,8 @@ extension BlockReason: Error {}
 /// authorizes before trashing a folder Apply created. Organizing itself (the
 /// moves, and Undo) is not destructive and stays ungated.
 ///
+/// `VendorUninstallRunner.start`, which opens an app's own uninstaller, takes the `.uninstaller` token.
+///
 /// `.appUpdater` is asserted by `AppReleaseInstaller.install`, which refuses a token for any other surface.
 ///
 /// Background Items (`DefaultBackgroundItemTrasher`) destroys user data

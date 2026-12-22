@@ -43,6 +43,8 @@ public enum SmartUninstallerPhase: Sendable {
     case scanning(AppInfo)
     /// Plan ready for review.
     case reviewingPlan(UninstallPlan)
+    /// The app's own uninstaller is open; waiting for the user to finish with it.
+    case vendorUninstalling(UninstallPlan, VendorUninstaller)
     /// Executing the plan.
     case executing(UninstallPlan)
     /// Post-execution summary.
@@ -137,12 +139,26 @@ public final class SmartUninstallerViewModel {
     /// Whether the user has explicitly unlocked protected items for this plan.
     public internal(set) var includeProtected: Bool = false
 
+    // MARK: - Vendor uninstaller state
+
+    /// The uninstaller the app under review ships with, when there is one to offer.
+    public internal(set) var vendorUninstaller: VendorUninstaller?
+    /// Outcome of the last vendor uninstaller run, shown on the plan review.
+    public internal(set) var vendorNotice: VendorUninstallNotice?
+    /// Set while waiting, once a check finds the app is still there.
+    public internal(set) var vendorAppStillInstalled = false
+    /// Nil once the wait has ended, which also stops the polling loop.
+    var vendorSession: VendorUninstallSession?
+    /// Shortened in tests.
+    var vendorPollInterval: Duration = .seconds(1)
+
     // MARK: - Dependencies
 
     let appScanner: any AppScanning
     let planner: any UninstallPlanning
     let executor: any UninstallExecuting
     let extensionCatalog: (any EditorExtensionCataloging)?
+    let vendorRunner: VendorUninstallRunner?
     let authorizationProvider: @MainActor @Sendable () -> UninstallAuthorization?
     /// Delay between successful execution and the summary transition. Tunes
     /// how long the EventHorizonConsole stays visible so the spaghettify
@@ -159,6 +175,7 @@ public final class SmartUninstallerViewModel {
         planner: any UninstallPlanning,
         executor: any UninstallExecuting,
         extensionCatalog: (any EditorExtensionCataloging)? = nil,
+        vendorRunner: VendorUninstallRunner? = nil,
         authorizationProvider: @escaping @MainActor @Sendable () -> UninstallAuthorization? = { nil },
         pathStream: PathStreamViewModel = PathStreamViewModel(),
         postExecutionLinger: TimeInterval = 0.75
@@ -167,6 +184,7 @@ public final class SmartUninstallerViewModel {
         self.planner = planner
         self.executor = executor
         self.extensionCatalog = extensionCatalog
+        self.vendorRunner = vendorRunner
         self.authorizationProvider = authorizationProvider
         self.pathStream = pathStream
         self.postExecutionLinger = postExecutionLinger
@@ -213,6 +231,7 @@ public final class SmartUninstallerViewModel {
         includeProtected = false
         batchPlans = []
         quickConfirmActive = false
+        clearVendorUninstall()
         phase = apps.isEmpty ? .idle : .pickingApp
     }
 
@@ -221,6 +240,7 @@ public final class SmartUninstallerViewModel {
         selectedIDs = []
         includeProtected = false
         batchPlans = []
+        clearVendorUninstall()
         phase = .pickingApp
     }
 

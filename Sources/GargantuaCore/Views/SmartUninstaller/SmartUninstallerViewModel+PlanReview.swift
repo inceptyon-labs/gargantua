@@ -64,6 +64,7 @@ extension SmartUninstallerViewModel {
     /// `.scanning` phase actually observable on large apps.
     public func selectApp(_ app: AppInfo) async {
         pathStream.clear()
+        clearVendorUninstall()
         phase = .scanning(app)
         guard let app = await refreshedForPlanning(app) else {
             // The extension is gone (refreshedForPlanning dropped its row).
@@ -72,7 +73,10 @@ extension SmartUninstallerViewModel {
             return
         }
         let planner = observing(self.planner)
-        let plan = await Task.detached { planner.plan(for: app, includeAppBundle: true) }.value
+        let vendorRunner = self.vendorRunner
+        let (plan, uninstaller) = await Task.detached {
+            (planner.plan(for: app, includeAppBundle: true), vendorRunner?.uninstaller(for: app))
+        }.value
         // Sever Tether routed elsewhere — don't surface the plan we just
         // computed; severTether() already cleared selection state.
         guard !Task.isCancelled else { return }
@@ -80,6 +84,7 @@ extension SmartUninstallerViewModel {
             .filter { $0.safety.isSelectedByDefault }
             .map(\.id))
         includeProtected = false
+        vendorUninstaller = uninstaller
         phase = .reviewingPlan(plan)
     }
 

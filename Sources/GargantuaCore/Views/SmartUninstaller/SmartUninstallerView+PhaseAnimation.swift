@@ -14,6 +14,7 @@ extension SmartUninstallerView {
         case .pickingApp: "pickingApp"
         case .scanning: "scanning"
         case .reviewingPlan: "reviewingPlan"
+        case .vendorUninstalling: "vendorUninstalling"
         case .executing: "executing"
         case .summary: "summary"
         case .batchScanning: "batchScanning"

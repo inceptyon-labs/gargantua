@@ -23,11 +23,7 @@ extension EventHorizonContext {
             return "—"
         case .scanning(let app):
             return app.displayName ?? app.name
-        case .reviewingPlan(let plan):
-            return plan.app.displayName ?? plan.app.name
-        case .executing(let plan):
-            return plan.app.displayName ?? plan.app.name
-        case .summary(let plan, _):
+        case .reviewingPlan(let plan), .vendorUninstalling(let plan, _), .executing(let plan), .summary(let plan, _):
             return plan.app.displayName ?? plan.app.name
         case .batchScanning(let completed, let total):
             return "BATCH \(completed)/\(total)"
@@ -50,15 +46,15 @@ extension EventHorizonContext {
             return "Tracing gravitational echoes from \(app.displayName ?? app.name)"
         case .reviewingPlan:
             return "Plan locked. Awaiting authorization."
-        case .executing:
+        case .vendorUninstalling:
+            return "Holding orbit while the vendor's uninstaller runs"
+        case .executing, .batchExecuting:
             return "Crossing the event horizon"
         case .summary(let plan, _):
             let name = plan.app.displayName ?? plan.app.name
             return "Signal recovered. \(name) has passed into Gargantua."
         case .batchScanning:
             return "Tracing gravitational echoes across the batch"
-        case .batchExecuting:
-            return "Crossing the event horizon"
         case .batchSummary:
             return "Signal recovered. Batch artifacts have passed into Gargantua."
         case .failed:
@@ -141,6 +137,7 @@ extension EventHorizonContext {
         case .pickingApp: "pickingApp"
         case .scanning: "scanning"
         case .reviewingPlan: "reviewingPlan"
+        case .vendorUninstalling: "vendorUninstalling"
         case .executing: "executing"
         case .summary: "summary"
         case .failed: "failed"
