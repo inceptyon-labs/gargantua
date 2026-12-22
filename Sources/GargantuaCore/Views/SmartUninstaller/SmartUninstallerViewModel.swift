@@ -73,7 +73,14 @@ public final class SmartUninstallerViewModel {
 
     // MARK: - App picker state
 
-    public internal(set) var apps: [AppInfo] = []
+    public internal(set) var apps: [AppInfo] = [] {
+        didSet { attachedUninstallerIDs = VendorUninstallerMatcher.attachedUninstallerIDs(in: apps) }
+    }
+
+    /// Uninstallers left out of the picker while the app they belong to is
+    /// installed, so the uninstaller can't be trashed in place of the app.
+    private(set) var attachedUninstallerIDs: Set<String> = []
+
     public var query: String = ""
     public private(set) var sort: UninstallAppSort = .name
     public private(set) var sortAscending: Bool = UninstallAppSort.name.defaultAscending

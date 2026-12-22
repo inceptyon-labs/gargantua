@@ -45,6 +45,27 @@ struct SmartUninstallerAppPickerTests {
         #expect(vm.visibleApps.map(\.bundleID) == ["com.example.beta"])
     }
 
+    @Test("A vendor uninstaller is listed only once its app is gone")
+    func hidesAttachedUninstaller() async {
+        func app(_ id: String, _ path: String) -> AppInfo {
+            AppInfo(bundleID: id, name: id, bundlePath: path, teamIdentifier: "TEAMID1234", signatureValid: true)
+        }
+        let demo = app("demo", "/nonexistent/Demo.app")
+        let uninstaller = app("demo.uninstall", "/nonexistent/Uninstall Demo.app")
+        let vm = SmartUninstallerViewModel(
+            appScanner: StubAppScanner(apps: [demo, uninstaller]),
+            planner: StubPlanner(build: { app, _ in makePlan(app: app) }),
+            executor: StubExecutor(result: .success(makeExecutionResult(plan: makePlan(app: demo))))
+        )
+
+        await vm.loadApps()
+        #expect(vm.visibleApps.map(\.bundleID) == ["demo"])
+        #expect(vm.listedApps.count == 1)
+
+        vm.pruneUninstalledApps([demo])
+        #expect(vm.visibleApps.map(\.bundleID) == ["demo.uninstall"])
+    }
+
     @Test("system app filter hides system apps unless toggled")
     func systemAppFilter() async {
         let user = makeApp(bundleID: "user", name: "User", isSystemApp: false)

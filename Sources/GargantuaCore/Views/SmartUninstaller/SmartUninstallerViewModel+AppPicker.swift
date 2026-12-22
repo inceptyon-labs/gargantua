@@ -13,11 +13,17 @@ extension SmartUninstallerViewModel {
 
     // MARK: - Derived: filtered + sorted apps
 
+    /// Every row the current scope can show, before the query and system-app filters.
+    public var listedApps: [AppInfo] {
+        guard scope == .apps else { return extensionItems }
+        return attachedUninstallerIDs.isEmpty ? apps : apps.filter { !attachedUninstallerIDs.contains($0.bundleID) }
+    }
+
     /// Installed apps filtered by query and system-app toggle, sorted by the
     /// current `sort` selection. Recomputed on every access; the picker is at
     /// most a few hundred rows so a cache would be premature.
     public var visibleApps: [AppInfo] {
-        let source = scope == .apps ? apps : extensionItems
+        let source = listedApps
         let filtered = source.filter { app in
             if scope == .apps, !showSystemApps, app.isSystemApp { return false }
             guard !query.isEmpty else { return true }

@@ -123,4 +123,21 @@ struct CodeSignatureVerifierTests {
         #expect(verifier.verify(bundleURL: copy).valid != true,
                 "A tampered executable must not report a valid signature")
     }
+
+    // MARK: - TeamSignatureVerifying
+
+    @Test("developerName(ofBundle:signedBy:) rejects a bundle not signed by that team", arguments: [
+        "EQHXZ8M8AV", "", "X\" or anchor apple or certificate leaf[subject.OU] = \"X",
+    ])
+    func developerNameRequiresTeam(team: String) {
+        let calculator = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+        #expect(DefaultCodeSignatureVerifier().developerName(ofBundle: calculator, signedBy: team) == nil)
+    }
+
+    @Test("Developer name drops the certificate type and team ID")
+    func developerNameFromCertificate() {
+        #expect(DefaultCodeSignatureVerifier.developerName(
+            fromCertificateName: "Developer ID Application: Blackmagic Design Inc (9ZGFBWLSYP)"
+        ) == "Blackmagic Design Inc")
+    }
 }

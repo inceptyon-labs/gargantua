@@ -75,6 +75,14 @@ public protocol DetailedCodeSignatureVerifying: CodeSignatureVerifying {
     func verifyDetails(bundleURL: URL) -> CodeSignatureDetails
 }
 
+/// Strict check for a bundle Gargantua is about to run.
+public protocol TeamSignatureVerifying: Sendable {
+    /// The developer named in the signing certificate, or nil unless the whole
+    /// bundle, resources and nested code included, is intact and signed by
+    /// `teamIdentifier`.
+    func developerName(ofBundle bundleURL: URL, signedBy teamIdentifier: String) -> String?
+}
+
 /// Production implementation backed by `Security.framework`'s `SecStaticCode` APIs.
 ///
 /// Uses only offline, local validation flags — no network calls to Apple for
@@ -191,5 +199,39 @@ public struct DefaultCodeSignatureVerifier: DetailedCodeSignatureVerifying {
             requirement
         )
         return status == errSecSuccess
+    }
+}
+
+extension DefaultCodeSignatureVerifier: TeamSignatureVerifying {
+    /// Hashes every resource, unlike `verify(bundleURL:)`: an uninstaller's
+    /// script is often a resource, and it's what does the deleting.
+    public func developerName(ofBundle bundleURL: URL, signedBy teamIdentifier: String) -> String? {
+        guard !teamIdentifier.isEmpty,
+              teamIdentifier.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              let code = staticCode(for: bundleURL)
+        else { return nil }
+
+        var requirement: SecRequirement?
+        let source = "anchor apple generic and certificate leaf[subject.OU] = \"\(teamIdentifier)\""
+        guard SecRequirementCreateWithString(source as CFString, [], &requirement) == errSecSuccess, let requirement else {
+            return nil
+        }
+        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
+        guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess,
+              let certificates = signingDictionary(for: code)?[kSecCodeInfoCertificates as String] as? [SecCertificate],
+              let leaf = certificates.first
+        else { return nil }
+
+        var commonName: CFString?
+        guard SecCertificateCopyCommonName(leaf, &commonName) == errSecSuccess, let commonName = commonName as String? else {
+            return nil
+        }
+        return Self.developerName(fromCertificateName: commonName)
+    }
+
+    /// "Developer ID Application: Example Inc (TEAMID1234)" is "Example Inc".
+    static func developerName(fromCertificateName name: String) -> String {
+        name.replacingOccurrences(of: "^[^:]+: ", with: "", options: .regularExpression)
+            .replacingOccurrences(of: " \\([A-Z0-9]+\\)$", with: "", options: .regularExpression)
     }
 }

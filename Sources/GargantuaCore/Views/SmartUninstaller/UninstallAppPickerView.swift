@@ -132,7 +132,7 @@ struct UninstallAppPickerView: View {
 
             Spacer()
 
-            Text("\(viewModel.visibleApps.count) of \(viewModel.scope == .apps ? viewModel.apps.count : viewModel.extensionItems.count)")
+            Text("\(viewModel.visibleApps.count) of \(viewModel.listedApps.count)")
                 .font(GargantuaFonts.caption)
                 .foregroundStyle(GargantuaColors.ink3)
 
