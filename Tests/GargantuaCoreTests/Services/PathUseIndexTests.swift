@@ -13,6 +13,33 @@ struct PathUseIndexTests {
         #expect(index.note(forFolder: "/Users/me/App/.ven") == nil)
     }
 
+    @Test("A path used through a symlink counts for the real folder, but a venv's link to Python still counts for the venv")
+    func symlinkedPaths() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent("path-use-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func path(_ name: String) -> String { root.appendingPathComponent(name).path }
+        try FileManager.default.createDirectory(atPath: path("real/.venv/bin"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: root.appendingPathComponent("python3"))
+        try FileManager.default.createSymbolicLink(atPath: path("real/.venv/bin/python"), withDestinationPath: path("python3"))
+        try FileManager.default.createSymbolicLink(atPath: path("link"), withDestinationPath: path("real"))
+
+        let command = PathUseIndex(uses: [.init(path: path("link/.venv/bin/python"), note: "used")])
+        #expect(command.note(forFolder: path("real/.venv")) == "used")
+        let workingFolder = PathUseIndex(uses: [.init(path: path("link"), note: "used")])
+        #expect(workingFolder.note(forFolder: path("real")) == "used")
+    }
+
+    @Test("Finds paths with spaces, and paths inside a nested command", arguments: [
+        ("cd '/work/my app' && ./run", "/work/my app"),
+        ("cd \"/work/my app\"; ./run", "/work/my app"),
+        ("cd /work/my\\ app && ./run", "/work/my app"),
+        ("sh -c 'cd /work/app && ./run'", "/work/app"),
+    ])
+    func shellCommands(command: String, path: String) {
+        #expect(PathUseIndex.paths(in: command, relativeTo: nil).contains(path))
+    }
+
     @Test("Finds the paths a background job names", arguments: [
         LaunchdPlist(label: "job", program: "/work/app/.venv/bin/run"),
         LaunchdPlist(label: "job", programArguments: ["/usr/bin/op", "run", "--", "/work/app/.venv/bin/run", "gate"]),
@@ -20,6 +47,8 @@ struct PathUseIndexTests {
         LaunchdPlist(label: "job", programArguments: ["/bin/sh", "-c", "cd '/work/app/.venv' && bin/run"]),
         LaunchdPlist(label: "job", programArguments: ["../app/.venv/bin/run"], workingDirectory: "/work/other"),
         LaunchdPlist(label: "job", programArguments: ["npm", "start"], workingDirectory: "/work/app/.venv"),
+        LaunchdPlist(label: "job", program: "/usr/bin/true", watchPaths: ["/work/app/.venv/pyvenv.cfg"]),
+        LaunchdPlist(label: "job", program: "/usr/bin/true", queueDirectories: ["/work/app/.venv/queue"]),
     ])
     func backgroundJobs(plist: LaunchdPlist) {
         let item = LaunchdItem(domain: .userAgent, plistPath: "/tmp/job.plist", plist: plist)

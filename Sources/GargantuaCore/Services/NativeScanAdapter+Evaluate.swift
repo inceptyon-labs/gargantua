@@ -294,7 +294,7 @@ extension NativeScanAdapter {
         var classifiedAccess = lastAccessed
         if isDirectory, !(rule.safetyOverrides.isEmpty && profile.safetyOverrides.isEmpty) {
             let own = Self.newestActivity(inDirectory: path, since: lastAccessed)
-            classifiedAccess = [own, Self.projectActivity(of: path, rule: rule, now: now)].compactMap { $0 }.max()
+            classifiedAccess = Self.lastActivity(of: path, rule: rule, own: own, now: now)
         }
 
         let base = ScanResult(

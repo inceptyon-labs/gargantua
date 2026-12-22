@@ -18,7 +18,7 @@ public struct ScanResult: Codable, Sendable, Identifiable {
     public var safety: SafetyLevel
 
     /// Confidence percentage (0–100) in the safety classification.
-    public let confidence: Int
+    public var confidence: Int
 
     /// One-line explanation of what this item is and why it's classified this way.
     public var explanation: String

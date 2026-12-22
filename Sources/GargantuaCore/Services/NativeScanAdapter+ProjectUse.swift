@@ -7,8 +7,11 @@ extension NativeScanAdapter {
     /// Folders whose files are installed or generated, not worked on.
     private static let generatedFolders: Set<String> = [
         "node_modules", "vendor", "Pods", "__pycache__", "venv", "target", "build", "dist", "DerivedData",
+        ".git", ".venv", ".tox", ".next", ".vite", ".turbo", ".angular", ".svelte-kit", ".parcel-cache", ".cache",
+        ".build", ".gradle", ".terraform", ".zig-cache", ".pytest_cache", ".mypy_cache", ".ruff_cache",
     ]
-    private static let maxProjectFiles = 2000
+    /// About a second and a half of reading.
+    static let maxProjectEntries = 50_000
 
     /// The folder a dependency folder belongs to. Nil for other rules, and for one
     /// directly in the home folder, which would make the whole home its project.
@@ -18,29 +21,43 @@ extension NativeScanAdapter {
         return parent == "/" || (NSHomeDirectory() + "/").hasPrefix(parent + "/") ? nil : parent
     }
 
-    /// When the project last changed: its newest file, or its last commit,
-    /// checkout or pull. Folder dates don't count, because a cleanup changes them.
-    static func projectActivity(of path: String, rule: ScanRule, now: Date) -> Date? {
-        guard let project = project(of: path, rule: rule) else { return nil }
-        var newest = lastGitActivity(for: project)
+    /// The latest of the item's `own` last use and, for a dependency folder, its
+    /// project's newest file and last commit, checkout or pull. Folder dates don't
+    /// count, because a cleanup changes them.
+    ///
+    /// Nil when part of the project couldn't be checked. No age condition matches
+    /// then, so the folder keeps its rule's own rating.
+    static func lastActivity(
+        of path: String, rule: ScanRule, own: Date?, now: Date, maxEntries: Int = maxProjectEntries
+    ) -> Date? {
+        guard let project = project(of: path, rule: rule) else { return own }
+        var newest = [own, lastGitActivity(for: project)].compactMap { $0 }.max()
         let dayAgo = now.addingTimeInterval(-86_400)
+        let skipped = generatedFolders.union([(path as NSString).lastPathComponent])
+        var unreadable = false
         guard let files = FileManager.default.enumerator(
             at: URL(fileURLWithPath: project),
             includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else { return newest }
+            errorHandler: { _, _ in
+                unreadable = true
+                return true
+            }
+        ) else { return nil }
 
         var checked = 0
-        while checked < maxProjectFiles, newest.map({ $0 < dayAgo }) ?? true, let file = files.nextObject() as? URL {
+        var isRecent: Bool { newest.map { $0 >= dayAgo } ?? false }
+        while !isRecent, let file = files.nextObject() as? URL {
+            checked += 1
+            if checked > maxEntries { return nil }
             let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
             if values?.isDirectory == true {
-                if generatedFolders.contains(file.lastPathComponent) { files.skipDescendants() }
-                continue
+                if skipped.contains(file.lastPathComponent) { files.skipDescendants() }
+            } else if file.lastPathComponent != ".DS_Store" {
+                newest = [newest, values?.contentModificationDate].compactMap { $0 }.max()
             }
-            checked += 1
-            newest = [newest, values?.contentModificationDate].compactMap { $0 }.max()
         }
-        return newest
+        // Once something recent turned up, the rest doesn't matter.
+        return unreadable && !isRecent ? nil : newest
     }
 
     /// Git appends to `logs/HEAD` on every commit, checkout and pull, and not on
@@ -50,10 +67,12 @@ extension NativeScanAdapter {
         var folder = project
         while folder.count > 1, folder != home {
             let git = folder + "/.git"
-            if FileManager.default.fileExists(atPath: git) {
-                // In a worktree, `.git` is a file naming the real folder.
-                let link = (try? String(contentsOfFile: git, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let target = link.flatMap { $0.hasPrefix("gitdir: ") ? String($0.dropFirst(8)) : nil } ?? git
+            if let attributes = try? FileManager.default.attributesOfItem(atPath: git) {
+                // In a worktree, `.git` is a one-line file naming the real folder, so a large one isn't read.
+                let isSmall = (attributes[.size] as? Int ?? 0) < 8192
+                let link = isSmall ? try? String(contentsOfFile: git, encoding: .utf8) : nil
+                let target = link.flatMap { $0.hasPrefix("gitdir: ") ? String($0.dropFirst(8)) : nil }?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? git
                 let log = (target.hasPrefix("/") ? target : "\(folder)/\(target)") + "/logs/HEAD"
                 return (try? FileManager.default.attributesOfItem(atPath: log))?[.modificationDate] as? Date
             }
@@ -69,7 +88,9 @@ extension NativeScanAdapter {
         else { return result }
         var reviewed = result
         reviewed.safety = .review
-        // Without the override's "inactive" suffix, which isn't true of an item in use.
+        // The rule's own values: an override's "inactive" suffix and higher
+        // confidence aren't true of an item in use.
+        reviewed.confidence = rule.confidence
         reviewed.explanation = "\(rule.explanation) \(note)"
         return reviewed
     }

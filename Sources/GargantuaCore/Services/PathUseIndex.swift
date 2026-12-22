@@ -16,12 +16,24 @@ struct PathUseIndex: Sendable {
 
     init(uses: [Use]) {
         for use in uses {
-            var path = Self.normalized(use.path)
-            while path.count > 1, notes[path] == nil {
-                notes[path] = use.note
-                path = (path as NSString).deletingLastPathComponent
+            for form in Self.forms(of: use.path) {
+                var path = Self.normalized(form)
+                while path.count > 1, notes[path] == nil {
+                    notes[path] = use.note
+                    path = (path as NSString).deletingLastPathComponent
+                }
             }
         }
+    }
+
+    /// The path as given, where it is on disk, and what it points to. The last two
+    /// differ for `.venv/bin/python`, a link out of the venv.
+    private static func forms(of path: String) -> Set<String> {
+        // Looking up a path on a disconnected network share can block.
+        guard !path.hasPrefix("/Volumes/") else { return [path] }
+        let url = URL(fileURLWithPath: path)
+        let onDisk = url.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(url.lastPathComponent)
+        return [path, onDisk.path, url.resolvingSymlinksInPath().path]
     }
 
     /// Why `folder` is in use, or nil when nothing uses it or anything inside it.
@@ -58,7 +70,7 @@ struct PathUseIndex: Sendable {
         items.compactMap(\.plist).flatMap { plist in
             let named = [plist.program].compactMap { $0 } + plist.programArguments
             let used = named.flatMap { paths(in: $0, relativeTo: plist.workingDirectory) }
-            return (used + [plist.workingDirectory].compactMap { $0 })
+            return (used + [plist.workingDirectory].compactMap { $0 } + plist.watchPaths + plist.queueDirectories)
                 .map { Use(path: $0, note: "Used by the background job \(plist.label).") }
         }
     }
@@ -68,7 +80,7 @@ struct PathUseIndex: Sendable {
     static func paths(in argument: String, relativeTo folder: String?) -> [String] {
         let value = argument.split(separator: "=", maxSplits: 1).last.map(String.init)
         let words = argument.split { " \t\n'\"=:;&|()<>".contains($0) }.map(String.init)
-        return ([argument, value].compactMap { $0 } + words).compactMap { word in
+        return ([argument, value].compactMap { $0 } + words + shellWords(argument)).compactMap { word in
             for home in ["~/", "$HOME/"] where word.hasPrefix(home) {
                 return NSHomeDirectory() + "/" + word.dropFirst(home.count)
             }
@@ -76,6 +88,30 @@ struct PathUseIndex: Sendable {
             guard word.contains("/"), let folder else { return nil }
             return "\(folder)/\(word)"
         }
+    }
+
+    /// The words of a shell command, where quotes or a backslash can put spaces in a path.
+    private static func shellWords(_ command: String) -> [String] {
+        var words = [""]
+        var quote: Character?
+        var escaped = false
+        for character in command {
+            if escaped {
+                words[words.count - 1].append(character)
+                escaped = false
+            } else if character == "\\", quote != "'" {
+                escaped = true
+            } else if character == quote {
+                quote = nil
+            } else if quote == nil, "'\"".contains(character) {
+                quote = character
+            } else if quote == nil, " \t\n=:;&|()<>".contains(character) {
+                words.append("")
+            } else {
+                words[words.count - 1].append(character)
+            }
+        }
+        return words
     }
 
     /// Case is ignored because the default macOS volume ignores it.
