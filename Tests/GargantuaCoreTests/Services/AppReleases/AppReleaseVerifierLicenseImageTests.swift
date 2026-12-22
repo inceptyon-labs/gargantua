@@ -8,21 +8,6 @@ private typealias Failure = AppReleaseVerificationFailure
 extension RealDiskImageTests {
     @Suite("AppReleaseVerifier license-agreement disk images")
     struct AppReleaseVerifierLicenseImageTests {
-        private static let hdiutil = URL(fileURLWithPath: "/usr/bin/hdiutil")
-
-        @discardableResult
-        private func runHdiutil(_ arguments: [String]) throws -> Int32 {
-            let process = Process()
-            process.executableURL = Self.hdiutil
-            process.arguments = arguments
-            process.standardInput = FileHandle.nullDevice
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus
-        }
-
         private func pascal(_ text: String) -> [UInt8] {
             let bytes = Array(text.data(using: .macOSRoman) ?? Data())
             return [UInt8(bytes.count)] + bytes
@@ -55,15 +40,15 @@ extension RealDiskImageTests {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("hello".utf8).write(to: folder.appendingPathComponent("file.txt"))
             let dmg = directory.appendingPathComponent("Foo.dmg")
-            try #require(try runHdiutil(["create", "-quiet", "-srcfolder", folder.path, "-format", "UDZO", dmg.path]) == 0)
+            try #require(try RealDiskImageTests.hdiutilFailure(["create", "-srcfolder", folder.path, "-format", "UDZO", dmg.path]) == nil)
 
             let plist = directory.appendingPathComponent("sla.plist")
             try licensePlist().write(to: plist)
-            try #require(try runHdiutil(["udifrez", "-xml", plist.path, "", "-quiet", dmg.path]) == 0)
+            try #require(try RealDiskImageTests.hdiutilFailure(["udifrez", "-xml", plist.path, "", dmg.path]) == nil)
 
             let work = directory.appendingPathComponent("work", isDirectory: true)
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-            defer { _ = try? runHdiutil(["detach", "-force", "-quiet", work.path]) }
+            defer { _ = try? RealDiskImageTests.hdiutilFailure(["detach", "-force", work.path]) }
             #expect(throws: Failure.licenseAgreementRequired) {
                 try AppReleaseVerifier(signer: StubCodeSigner(), gatekeeper: AcceptingGatekeeper()).verify(
                     payload: dmg, app: Fixtures.installedApp(at: URL(fileURLWithPath: "/Applications/Foo.app")),
