@@ -282,6 +282,8 @@ struct MainContentView: View {
         }
         .focusedSceneValue(\.keyboardCheatSheet, $showKeyboardCheatSheet)
         .task { await runAutoUpdateCheckLoop() }
+        .onAppear { smartUninstallerViewModel.isWindowOpen = true }
+        .onDisappear { smartUninstallerViewModel.isWindowOpen = false }
     }
 
     private var activationOutcome: LicenseActivationLinkModel.Outcome? {

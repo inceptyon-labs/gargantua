@@ -158,6 +158,7 @@ struct SmartUninstallerVendorUninstallTests {
         #expect(vm.vendorUninstaller == demoUninstaller)
         #expect(audit.entries.map(\.status) == [.attempted, .completed])
         #expect(audit.entries.last?.files.isEmpty == true)
+        #expect(audit.entries.last?.commandArguments == [demoUninstaller.bundlePath, demo.app.bundlePath])
         #expect(audit.entries.last?.bytesFreed == 0)
     }
 
@@ -182,6 +183,83 @@ struct SmartUninstallerVendorUninstallTests {
         vm.checkVendorUninstaller()
         await waitUntil { vm.vendorNotice == .removed }
         #expect(audit.entries.count == 2)
+    }
+
+    @Test("After the window closes, waits only until the uninstaller quits")
+    func windowClosed() async throws {
+        let demo = try DemoInstall()
+        let opener = StubOpener()
+        opener.hasQuit = false
+        let audit = SpyUninstallAuditRecorder()
+        let vm = makeViewModel(demo, opener: opener, audit: audit)
+        await vm.selectApp(demo.app)
+        vm.runTracked { await vm.runVendorUninstaller() }
+        await waitUntil { vm.isVendorUninstallerOpen }
+
+        vm.isWindowOpen = false
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(vm.isVendorUninstallerOpen)
+
+        opener.hasQuit = true
+        await waitUntil { vm.vendorNotice == .stillInstalled }
+        #expect(audit.entries.map(\.status) == [.attempted, .completed])
+    }
+
+    @Test("Carries over current sizes, leaving out emptied folders and links to removed files")
+    func carriesOverCurrentState() throws {
+        let demo = try DemoInstall()
+        let folder = demo.folder.appendingPathComponent("emptied")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let link = demo.folder.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: demo.folder.appendingPathComponent("gone"))
+        let emptied = makeRemnant(id: "rule-2", app: demo.app, path: folder.path, size: 5_000_000)
+        let dangling = makeRemnant(id: "rule-3", app: demo.app, path: link.path)
+
+        let plan = makePlan(app: demo.app).carryingOver([demo.cache, emptied, dangling])
+
+        #expect(plan.remnants.map(\.path) == [demo.cache.path])
+        #expect(plan.remnants.first?.size == 1)
+    }
+
+    @Test("Doesn't open the uninstaller of an app that is already gone")
+    func appAlreadyGone() async throws {
+        let demo = try DemoInstall()
+        let opener = StubOpener()
+        let audit = SpyUninstallAuditRecorder()
+        let vm = makeViewModel(demo, opener: opener, audit: audit)
+        await vm.selectApp(demo.app)
+        try demo.remove(demo.bundle)
+
+        await vm.runVendorUninstaller()
+
+        #expect(isPhase(vm.phase, "failed"))
+        #expect(opener.opened.isEmpty)
+        #expect(audit.entries.isEmpty)
+    }
+
+    @Test("A protected app's uninstaller is neither offered nor opened")
+    func protectedApp() async throws {
+        let demo = try DemoInstall()
+        let opener = StubOpener()
+        let audit = SpyUninstallAuditRecorder()
+        let policy = ProtectedRootPolicy(entries: [ProtectedRootEntry(path: demo.app.bundlePath, reason: "Keep", source: .user)])
+        let runner = VendorUninstallRunner(
+            finder: StubFinder(demoUninstaller), opener: opener, auditRecorder: audit, protectedRoots: { policy }
+        )
+
+        #expect(runner.uninstaller(for: demo.app) == nil)
+        await #expect(throws: VendorUninstallError.appProtected(demo.app.name, reason: "Keep")) {
+            _ = try await runner.start(
+                demoUninstaller, plan: makePlan(app: demo.app), authorization: .unchecked(.uninstaller)
+            )
+        }
+        #expect(opener.opened.isEmpty)
+        #expect(audit.entries.isEmpty)
+    }
+
+    @Test("Opens the verified uninstaller, not a running one with the same bundle ID")
+    func noSubstitution() {
+        #expect(!WorkspaceVendorUninstallerOpener.configuration.allowsRunningApplicationSubstitution)
     }
 
     @Test("Doesn't open an uninstaller that changed since it was found")

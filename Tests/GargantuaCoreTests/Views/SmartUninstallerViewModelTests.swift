@@ -58,9 +58,12 @@ struct SmartUninstallerAppPickerTests {
             executor: StubExecutor(result: .success(makeExecutionResult(plan: makePlan(app: demo))))
         )
 
+        // Checked for a batch before the app it belongs to was found.
+        vm.toggleMultiSelect(bundleID: "demo.uninstall")
         await vm.loadApps()
         #expect(vm.visibleApps.map(\.bundleID) == ["demo"])
         #expect(vm.listedApps.count == 1)
+        #expect(vm.multiSelected.isEmpty)
 
         vm.pruneUninstalledApps([demo])
         #expect(vm.visibleApps.map(\.bundleID) == ["demo.uninstall"])

@@ -81,7 +81,7 @@ extension RemnantScanner {
         ).recordingScanTimeAncestry()
     }
 
-    private static func metadata(at path: String) -> (size: Int64, lastAccessed: Date?)? {
+    static func metadata(at path: String) -> (size: Int64, lastAccessed: Date?)? {
         let fileManager = FileManager.default
         let url = URL(fileURLWithPath: path)
         let values = try? url.resourceValues(forKeys: [

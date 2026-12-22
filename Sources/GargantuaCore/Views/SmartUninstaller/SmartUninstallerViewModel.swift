@@ -76,7 +76,11 @@ public final class SmartUninstallerViewModel {
     // MARK: - App picker state
 
     public internal(set) var apps: [AppInfo] = [] {
-        didSet { attachedUninstallerIDs = VendorUninstallerMatcher.attachedUninstallerIDs(in: apps) }
+        didSet {
+            attachedUninstallerIDs = VendorUninstallerMatcher.attachedUninstallerIDs(in: apps)
+            // One checked before its app was found would still go to the Trash with the batch.
+            multiSelected.subtract(attachedUninstallerIDs)
+        }
     }
 
     /// Uninstallers left out of the picker while the app they belong to is
@@ -149,6 +153,9 @@ public final class SmartUninstallerViewModel {
     public internal(set) var vendorAppStillInstalled = false
     /// Nil once the wait has ended, which also stops the polling loop.
     var vendorSession: VendorUninstallSession?
+    /// Set by the main window. Once it closes nobody can press Stop waiting, so
+    /// the wait ends when the uninstaller quits.
+    public var isWindowOpen = true
     /// Shortened in tests.
     var vendorPollInterval: Duration = .seconds(1)
 

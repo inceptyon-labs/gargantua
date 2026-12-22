@@ -34,7 +34,7 @@ struct VendorUninstallerFinderTests {
             let bundle = url.appendingPathComponent(path, isDirectory: true)
             let contents = bundle.appendingPathComponent("Contents", isDirectory: true)
             try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-            let plist = info.merging(["CFBundlePackageType": "APPL"]) { current, _ in current }
+            let plist = info.merging(["CFBundleIdentifier": "com.example.app"]) { current, _ in current }
             try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
                 .write(to: contents.appendingPathComponent("Info.plist"))
             return bundle
@@ -42,7 +42,7 @@ struct VendorUninstallerFinderTests {
 
         func app(_ path: String, name: String, signatureValid: Bool? = true) -> AppInfo {
             AppInfo(
-                bundleID: "com.example.\(name)", name: name,
+                bundleID: "com.example.app", name: name,
                 bundlePath: url.appendingPathComponent(path).path,
                 teamIdentifier: VendorUninstallerFinderTests.team, signatureValid: signatureValid
             )
@@ -95,6 +95,32 @@ struct VendorUninstallerFinderTests {
         #expect(found?.name == "Uninstall Premiere 2027")
     }
 
+    @Test("Ignores an alias that opens another version's uninstaller", arguments: [
+        ("Support/Uninstall Premiere 2026.app", [:]),
+        ("Support/PPRO_26.app", ["CFBundleName": "Uninstall Premiere 2026"]),
+    ])
+    func ignoresMislabeledAlias(path: String, info: [String: String]) throws {
+        let folder = try Folder()
+        try folder.addApp("Premiere/Premiere 2027.app")
+        let bookmark = try folder.addApp(path, info: info).bookmarkData(options: .suitableForBookmarkFile)
+        try URL.writeBookmarkData(bookmark, to: folder.url.appendingPathComponent("Premiere/Uninstall Premiere 2027"))
+
+        #expect(VendorUninstallerFinder(verifier: StubVerifier())
+            .uninstaller(for: folder.app("Premiere/Premiere 2027.app", name: "Premiere")) == nil)
+    }
+
+    @Test("Offers nothing when the app was replaced or removed since the scan")
+    func requiresSameApp() throws {
+        let folder = try Folder()
+        try folder.addApp("Demo.app", info: ["CFBundleIdentifier": "com.example.other"])
+        try folder.addApp("Gone Uninstaller.app")
+        try folder.addApp("Uninstall Demo.app")
+        let finder = VendorUninstallerFinder(verifier: StubVerifier())
+
+        #expect(finder.uninstaller(for: folder.app("Demo.app", name: "Demo")) == nil)
+        #expect(finder.uninstaller(for: folder.app("Gone.app", name: "Gone")) == nil)
+    }
+
     @Test("Ignores uninstallers that name another product or no product", arguments: [
         "Uninstaller.app", "Uninstall Premiere 2026.app", "ZoomVDIUninstaller.app",
     ])
@@ -117,10 +143,15 @@ struct VendorUninstallerFinderTests {
         try shared.addApp("Suite Writer.app")
         try shared.addApp("Suite Sheets.app")
         try shared.addApp("Uninstall Suite.app")
+        let sharedDisplayName = try Folder()
+        try sharedDisplayName.addApp("Writer.app")
+        try sharedDisplayName.addApp("Sheets.app", info: ["CFBundleDisplayName": "Suite Sheets"])
+        try sharedDisplayName.addApp("Uninstall Suite.app")
         let finder = VendorUninstallerFinder(verifier: StubVerifier())
 
         #expect(finder.uninstaller(for: twoMatches.app("Demo.app", name: "Demo")) == nil)
         #expect(finder.uninstaller(for: shared.app("Suite Writer.app", name: "Suite Writer")) == nil)
+        #expect(finder.uninstaller(for: sharedDisplayName.app("Writer.app", name: "Suite Writer")) == nil)
     }
 
     @Test("Requires a trusted signature on both the uninstaller and the app")

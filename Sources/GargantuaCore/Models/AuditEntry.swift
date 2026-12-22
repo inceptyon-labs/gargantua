@@ -61,7 +61,8 @@ public struct AuditEntry: Codable, Sendable, Identifiable {
     public let commandExitCode: Int32?
 
     /// Argument list passed to the tool for command-action entries. Captured
-    /// verbatim so audit consumers can replay the exact invocation.
+    /// verbatim so audit consumers can replay the exact invocation. For a
+    /// vendor's uninstaller: its path, then the path of the app it's for.
     public let commandArguments: [String]?
 
     /// Whether this line records the attempt or the outcome. Decodes to

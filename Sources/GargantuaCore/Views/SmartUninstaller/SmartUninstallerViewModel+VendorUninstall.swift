@@ -11,7 +11,7 @@ extension SmartUninstallerViewModel {
     // MARK: - Run
 
     /// Open the app's own uninstaller and wait. The wait ends when the app is
-    /// gone and the uninstaller has quit, or when the user ends it.
+    /// gone and the uninstaller has quit, or when the user ends it or closes the window.
     public func runVendorUninstaller() async {
         guard case .reviewingPlan(let plan) = phase, let runner = vendorRunner, let uninstaller = vendorUninstaller else {
             return
@@ -26,7 +26,7 @@ extension SmartUninstallerViewModel {
             vendorSession = session
             while vendorSession?.id == session.id, !Task.isCancelled {
                 if session.hasQuit() {
-                    if runner.appIsGone(session) {
+                    if runner.appIsGone(session) || !isWindowOpen {
                         await finishVendorUninstall()
                         return
                     }

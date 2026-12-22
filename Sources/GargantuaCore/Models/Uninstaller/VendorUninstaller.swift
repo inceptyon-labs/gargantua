@@ -29,11 +29,15 @@ enum VendorUninstallerMatcher {
     /// or "uninstaller", is in one of the app's names. A bare "Uninstaller"
     /// names no app, so it matches nothing.
     static func matches(uninstallerName: String, appNames: [String]) -> Bool {
-        let wanted = words(in: uninstallerName.replacingOccurrences(
-            of: "uninstall(er)?", with: " ", options: [.regularExpression, .caseInsensitive]
-        ))
+        let wanted = productWords(in: uninstallerName)
         guard !wanted.isEmpty else { return false }
         return appNames.contains { wanted.isSubset(of: words(in: $0)) }
+    }
+
+    /// True for "Uninstall Premiere 2026" when the app is Premiere 2027. False
+    /// for names that don't say, such as "Uninstaller" or Adobe's "AMEBETA_27_2".
+    static func namesOtherProduct(_ name: String, appNames: [String]) -> Bool {
+        isUninstallerName(name) && !productWords(in: name).isEmpty && !matches(uninstallerName: name, appNames: appNames)
     }
 
     static func names(of app: AppInfo) -> [String] {
@@ -64,6 +68,12 @@ enum VendorUninstallerMatcher {
                 && uninstaller.teamIdentifier != nil
                 && parents[0].teamIdentifier == uninstaller.teamIdentifier
         }.map(\.bundleID))
+    }
+
+    private static func productWords(in uninstallerName: String) -> Set<String> {
+        words(in: uninstallerName.replacingOccurrences(
+            of: "uninstall(er)?", with: " ", options: [.regularExpression, .caseInsensitive]
+        ))
     }
 
     private static func words(in name: String) -> Set<String> {
