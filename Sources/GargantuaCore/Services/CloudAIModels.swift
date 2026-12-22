@@ -55,11 +55,14 @@ public enum CloudAIProvider: String, Codable, Sendable, CaseIterable, Identifiab
 /// User-configurable Cloud AI settings.
 public struct CloudAIConfiguration: Codable, Sendable, Equatable {
     /// Default Anthropic model used for cloud requests.
-    public static let defaultModel = "claude-sonnet-4-6"
+    public static let defaultModel = "claude-sonnet-5-6"
     /// Default monthly spend cap, in cents.
     public static let defaultMonthlySpendCapCents = 500
     /// Default maximum output token budget for Cloud AI responses.
     public static let defaultMaxTokens = 1_200
+    /// Added to `maxTokens` on Anthropic requests: current Claude models think
+    /// before answering, and thinking counts toward `max_tokens`.
+    public static let anthropicThinkingTokens = 8_000
 
     /// Whether Cloud AI features are enabled.
     public var isEnabled: Bool
@@ -113,6 +116,11 @@ public struct CloudAIConfiguration: Codable, Sendable, Equatable {
             provider: try c.decodeIfPresent(CloudAIProvider.self, forKey: .provider) ?? .anthropic,
             openAIBaseURL: try c.decodeIfPresent(String.self, forKey: .openAIBaseURL) ?? ""
         )
+    }
+
+    /// Output cap to send: `maxTokens`, plus room for thinking on Anthropic.
+    public var requestMaxTokens: Int {
+        provider == .anthropic ? maxTokens + Self.anthropicThinkingTokens : maxTokens
     }
 
     /// Resolved OpenAI-compatible base URL, falling back to OpenAI's when the
@@ -376,9 +384,21 @@ public enum CloudAIError: Error, LocalizedError, Equatable {
 /// Lightweight token and cost estimator for Anthropic Cloud AI requests.
 public enum CloudAICostEstimator {
     /// Input price for Claude Sonnet requests, in cents per million tokens.
-    public static let sonnetInputCentsPerMillionTokens = 300
+    public static let sonnetInputCentsPerMillionTokens = 200
     /// Output price for Claude Sonnet requests, in cents per million tokens.
-    public static let sonnetOutputCentsPerMillionTokens = 1_500
+    public static let sonnetOutputCentsPerMillionTokens = 1_000
+
+    /// Models that don't cost the Sonnet price above, in cents per million tokens.
+    /// The first matching prefix wins. Haiku 5.5 costs less than its row.
+    private static let otherPrices: [(prefix: String, input: Int, output: Int)] = [
+        ("claude-fable-5-2", 800, 4_000),
+        ("claude-fable", 1_000, 5_000),
+        ("claude-opus-5-5", 400, 2_000),
+        ("claude-opus-5-6", 400, 2_000),
+        ("claude-opus", 500, 2_500),
+        ("claude-sonnet-4", 300, 1_500),
+        ("claude-haiku", 100, 500),
+    ]
 
     /// Estimates token count from UTF-8 byte length.
     public static func estimateTokens(for text: String) -> Int {
@@ -386,9 +406,12 @@ public enum CloudAICostEstimator {
     }
 
     /// Estimates total request cost in cents for input and output token counts.
-    public static func estimateCents(inputTokens: Int, outputTokens: Int) -> Int {
-        let input = Double(max(0, inputTokens)) * Double(sonnetInputCentsPerMillionTokens) / 1_000_000.0
-        let output = Double(max(0, outputTokens)) * Double(sonnetOutputCentsPerMillionTokens) / 1_000_000.0
+    public static func estimateCents(model: String, inputTokens: Int, outputTokens: Int) -> Int {
+        let other = otherPrices.first { model.hasPrefix($0.prefix) }
+        let inputPrice = other?.input ?? sonnetInputCentsPerMillionTokens
+        let outputPrice = other?.output ?? sonnetOutputCentsPerMillionTokens
+        let input = Double(max(0, inputTokens)) * Double(inputPrice) / 1_000_000.0
+        let output = Double(max(0, outputTokens)) * Double(outputPrice) / 1_000_000.0
         return max(1, Int(ceil(input + output)))
     }
 }

@@ -162,9 +162,9 @@ public final class AnthropicModelCatalog: @unchecked Sendable {
     /// the time of writing; the live fetcher overrides this whenever it
     /// succeeds.
     public static let bakedInModels: [AnthropicModel] = [
-        AnthropicModel(id: "claude-opus-4-7", displayName: "Claude Opus 4.7"),
-        AnthropicModel(id: "claude-sonnet-4-6", displayName: "Claude Sonnet 4.6"),
-        AnthropicModel(id: "claude-haiku-4-5-20251001", displayName: "Claude Haiku 4.5"),
+        AnthropicModel(id: "claude-opus-5-6", displayName: "Claude Opus 5.6"),
+        AnthropicModel(id: "claude-sonnet-5-6", displayName: "Claude Sonnet 5.6"),
+        AnthropicModel(id: "claude-haiku-5-5", displayName: "Claude Haiku 5.5"),
     ]
 
     /// Picked so a user who opens the app once a day sees fresh model names

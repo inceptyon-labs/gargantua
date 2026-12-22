@@ -73,6 +73,14 @@ struct CloudAITests {
         #expect(await transport.callCount == 0)
     }
 
+    @Test("Cost estimates follow the model's own price")
+    func costEstimatesFollowTheModel() {
+        let cents = ["claude-sonnet-5-6", "claude-sonnet-4-6", "claude-opus-5-6", "claude-opus-4-7"].map {
+            CloudAICostEstimator.estimateCents(model: $0, inputTokens: 1_000_000, outputTokens: 1_000_000)
+        }
+        #expect(cents == [1_200, 1_800, 2_400, 3_000])
+    }
+
     @Test("Target cleanup filters protected item IDs returned by Claude")
     func targetCleanupFiltersProtectedItems() async throws {
         let suite = makeSuite()

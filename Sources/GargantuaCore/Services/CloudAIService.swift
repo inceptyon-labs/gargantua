@@ -70,7 +70,7 @@ public final class CloudAIService: ObservableObject {
         let request = CloudAIRequest(
             feature: feature,
             model: configuration.model,
-            maxTokens: configuration.maxTokens,
+            maxTokens: configuration.requestMaxTokens,
             userPrompt: prompt,
             metadata: metadata
         )
@@ -79,7 +79,11 @@ public final class CloudAIService: ObservableObject {
         // capped here. OpenAI-compatible billing is left to the provider.
         let isMetered = provider == .anthropic
         let estimatedCost = isMetered
-            ? CloudAICostEstimator.estimateCents(inputTokens: inputEstimate, outputTokens: request.maxTokens)
+            ? CloudAICostEstimator.estimateCents(
+                model: request.model,
+                inputTokens: inputEstimate,
+                outputTokens: request.maxTokens
+            )
             : 0
         if isMetered {
             let usage = await usageLedger.snapshot()
@@ -99,6 +103,7 @@ public final class CloudAIService: ObservableObject {
             let response = try await transport(for: configuration).complete(request, apiKey: apiKey)
             let actualCost = isMetered
                 ? CloudAICostEstimator.estimateCents(
+                    model: request.model,
                     inputTokens: response.inputTokens == 0 ? inputEstimate : response.inputTokens,
                     outputTokens: response.outputTokens
                 )

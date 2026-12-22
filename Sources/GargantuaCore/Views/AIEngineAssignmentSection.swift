@@ -135,7 +135,7 @@ enum EngineCostHint {
         let inputSample = CloudAIPromptBuilder.systemPrompt + String(repeating: "x", count: 600)
         let input = CloudAICostEstimator.estimateTokens(for: inputSample)
         let low = input
-        let high = input + config.maxTokens
+        let high = input + config.requestMaxTokens
         return "\(roundedHundreds(low))–\(roundedHundreds(high))"
     }
 

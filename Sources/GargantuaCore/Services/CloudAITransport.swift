@@ -77,6 +77,8 @@ public struct AnthropicMessagesTransport: CloudAITransport {
     ) throws -> URLRequest {
         var urlRequest = URLRequest(url: endpoint)
         urlRequest.httpMethod = "POST"
+        // Nothing arrives while the model thinks, which can pass the default 60 seconds.
+        urlRequest.timeoutInterval = 180
         urlRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         urlRequest.setValue(anthropicVersion, forHTTPHeaderField: "anthropic-version")
         urlRequest.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -107,6 +109,9 @@ public struct AnthropicMessagesTransport: CloudAITransport {
         }
 
         let decoded = try JSONDecoder().decode(AnthropicMessageResponse.self, from: data)
+        guard decoded.stopReason != "refusal" else {
+            throw CloudAIError.invalidResponse("Claude declined this request.")
+        }
         let text = decoded.content.compactMap(\.text).joined(separator: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
@@ -166,7 +171,15 @@ private struct AnthropicMessage: Encodable {
 private struct AnthropicMessageResponse: Decodable {
     let id: String
     let content: [AnthropicContentBlock]
+    let stopReason: String?
     let usage: AnthropicUsage?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case content
+        case stopReason = "stop_reason"
+        case usage
+    }
 }
 
 private struct AnthropicContentBlock: Decodable {

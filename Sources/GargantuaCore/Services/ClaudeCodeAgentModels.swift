@@ -13,7 +13,7 @@ public struct ClaudeCodeAgentConfiguration: Codable, Sendable, Equatable {
     /// $0.45/run for what was meant to be a scan loop. Users can override
     /// in Settings; the catalog ships a baked-in fallback list and refreshes
     /// from `/v1/models` whenever an API key is configured.
-    public static let defaultSelectedModel = "claude-sonnet-4-6"
+    public static let defaultSelectedModel = "claude-sonnet-5-6"
 
     /// Whether the Claude Code agent integration is enabled.
     public var isEnabled: Bool
