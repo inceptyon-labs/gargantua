@@ -3,12 +3,12 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "Gargantua System Overview",
-    "output": ".archify/architecture-gargantua-overview-20261114-113228/gargantua-overview.html",
+    "output": ".archify/architecture-gargantua-overview-20261221-230144/gargantua-overview.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "git@github.com:inceptyon-labs/gargantua.git",
       "link_mode": "local-only",
-      "revision": "d60e34ebfea6abcaed79f33f9d38847a41581159"
+      "revision": "6f7fba652b9377090ea876225fdde766acfca554"
     }
   },
   "components": [
@@ -24,6 +24,40 @@
       "size": [
         130,
         64
+      ]
+    },
+    {
+      "id": "vendor",
+      "type": "external",
+      "label": "Vendor Uninstaller",
+      "sublabel": "the app's own, same Team ID",
+      "pos": [
+        40,
+        200
+      ],
+      "size": [
+        170,
+        64
+      ],
+      "sources": [
+        {
+          "path": "Sources/GargantuaCore/Services/VendorUninstallerFinder.swift",
+          "line": 24,
+          "end_line": 45,
+          "label": "Same signing team"
+        },
+        {
+          "path": "Sources/GargantuaCore/Services/VendorUninstallRunner.swift",
+          "line": 106,
+          "end_line": 118,
+          "label": "Authorized, checked again"
+        },
+        {
+          "path": "Sources/GargantuaCore/Services/VendorUninstallRunner.swift",
+          "line": 27,
+          "end_line": 32,
+          "label": "Opens as a normal app"
+        }
       ]
     },
     {
@@ -48,8 +82,8 @@
         },
         {
           "path": "Sources/GargantuaCore/Views/DashboardView.swift",
-          "line": 274,
-          "end_line": 278,
+          "line": 294,
+          "end_line": 298,
           "label": "Starts a scan"
         },
         {
@@ -76,8 +110,8 @@
       "sources": [
         {
           "path": "Sources/GargantuaCore/Services/ProfileScanAdapterFactory.swift",
-          "line": 8,
-          "end_line": 18,
+          "line": 9,
+          "end_line": 19,
           "label": "Composite adapter"
         },
         {
@@ -145,8 +179,8 @@
         },
         {
           "path": "Sources/GargantuaCore/Services/AppReleases/AppReleaseAnnouncement.swift",
-          "line": 97,
-          "end_line": 109,
+          "line": 122,
+          "end_line": 137,
           "label": "Hands the notice to the app"
         }
       ]
@@ -221,8 +255,8 @@
         },
         {
           "path": "Sources/GargantuaCore/Views/DeepCleanView.swift",
-          "line": 288,
-          "end_line": 296,
+          "line": 283,
+          "end_line": 291,
           "label": "authorize(.deepClean)"
         }
       ]
@@ -340,19 +374,19 @@
         {
           "path": "Sources/GargantuaCore/Persistence/PersistenceController.swift",
           "line": 24,
-          "end_line": 27,
+          "end_line": 29,
           "label": "SwiftData store"
         },
         {
           "path": "Sources/GargantuaCore/Services/AuditWriter.swift",
-          "line": 182,
-          "end_line": 186,
+          "line": 193,
+          "end_line": 197,
           "label": "audit.json path"
         },
         {
           "path": "Sources/GargantuaCore/Views/DeepCleanView.swift",
-          "line": 304,
-          "end_line": 309,
+          "line": 299,
+          "end_line": 304,
           "label": "Audit after clean"
         }
       ]
@@ -373,20 +407,20 @@
       "sources": [
         {
           "path": "Sources/GargantuaCore/Services/AppReleases/AppReleaseCheckService.swift",
-          "line": 46,
-          "end_line": 81,
+          "line": 49,
+          "end_line": 84,
           "label": "Check every source"
         },
         {
           "path": "Sources/GargantuaCore/Services/AppReleases/AppReleaseInstaller.swift",
-          "line": 203,
-          "end_line": 211,
+          "line": 221,
+          "end_line": 229,
           "label": "Install entry point"
         },
         {
           "path": "Sources/GargantuaCore/Services/AppReleases/AppReleaseVerifier.swift",
-          "line": 338,
-          "end_line": 350,
+          "line": 411,
+          "end_line": 423,
           "label": "Team ID must match"
         }
       ]
@@ -413,14 +447,14 @@
         },
         {
           "path": "Sources/GargantuaCore/Services/AppReleases/HomebrewCaskIndex.swift",
-          "line": 125,
-          "end_line": 125,
+          "line": 193,
+          "end_line": 193,
           "label": "Homebrew cask API"
         },
         {
           "path": "Sources/GargantuaCore/Services/AppReleases/MASLookupSource.swift",
-          "line": 48,
-          "end_line": 48,
+          "line": 62,
+          "end_line": 62,
           "label": "App Store lookup"
         }
       ]
@@ -594,6 +628,15 @@
       "variant": "dashed",
       "fromSide": "left",
       "toSide": "top"
+    },
+    {
+      "id": "app-to-vendor",
+      "from": "app",
+      "to": "vendor",
+      "label": "open, once authorized",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "right"
     }
   ],
   "cards": [
@@ -613,6 +656,7 @@
       "items": [
         "App, scheduler, MCP and cleanup run unprivileged as the user",
         "Root helper accepts only XPC peers matching the app signing requirement",
+        "A vendor uninstaller runs outside the engine and root helper and decides what it deletes",
         "MCP SSE listens on a configured bind host and checks a bearer token",
         "Release builds ignore GARGANTUA_RULES_DIR and use bundled rules"
       ]
