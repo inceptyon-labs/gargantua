@@ -23,6 +23,7 @@ public struct NativeScanAdapter: ScanAdapter {
     private let expander: PathExpander
     private let processChecker: any RunningProcessChecking
     private let applicabilityChecker: any RuleApplicabilityChecking
+    let pathUse: @Sendable () -> PathUseIndex
 
     public init(
         rules: [ScanRule],
@@ -33,6 +34,22 @@ public struct NativeScanAdapter: ScanAdapter {
         processChecker: any RunningProcessChecking = DefaultRunningProcessChecker(),
         applicabilityChecker: any RuleApplicabilityChecking = DefaultRuleApplicabilityChecker()
     ) {
+        self.init(
+            rules: rules, profile: profile, classifier: classifier, scanRoots: scanRoots, expander: expander,
+            processChecker: processChecker, applicabilityChecker: applicabilityChecker, pathUse: { .current() }
+        )
+    }
+
+    init(
+        rules: [ScanRule],
+        profile: CleanupProfile,
+        classifier: SafetyClassifier = SafetyClassifier(),
+        scanRoots: [URL] = PathExpander.defaultScanRoots(),
+        expander: PathExpander = PathExpander(),
+        processChecker: any RunningProcessChecking = DefaultRunningProcessChecker(),
+        applicabilityChecker: any RuleApplicabilityChecking = DefaultRuleApplicabilityChecker(),
+        pathUse: @escaping @Sendable () -> PathUseIndex
+    ) {
         self.rules = rules
         self.profile = profile
         self.classifier = classifier
@@ -40,6 +57,7 @@ public struct NativeScanAdapter: ScanAdapter {
         self.expander = expander
         self.processChecker = processChecker
         self.applicabilityChecker = applicabilityChecker
+        self.pathUse = pathUse
     }
 
     /// Build a scanner against the YAML rules shipped with the app.
@@ -219,6 +237,7 @@ public struct NativeScanAdapter: ScanAdapter {
         referenceDate: Date
     ) async -> [RuleEvaluation?] {
         let sizeCache = DirectorySizeCache()
+        let pathUse = pathUse()
         let total = max(applicable.count, 1)
         let maxConcurrent = max(1, min(applicable.count, ProcessInfo.processInfo.activeProcessorCount))
         var evaluations = [RuleEvaluation?](repeating: nil, count: applicable.count)
@@ -237,6 +256,7 @@ public struct NativeScanAdapter: ScanAdapter {
                     processChecker: processChecker,
                     availableEcosystems: availableEcosystems,
                     sizeCache: sizeCache,
+                    pathUse: pathUse,
                     referenceDate: referenceDate
                 )
                 // A cancelled scan starts no further rules.

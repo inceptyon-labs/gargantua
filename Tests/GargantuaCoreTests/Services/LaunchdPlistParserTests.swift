@@ -90,11 +90,13 @@ struct LaunchdPlistParserTests {
         let plist = try DefaultLaunchdPlistParser().parse(dictionary: [
             "Label": "com.dropbox.DropboxMacUpdate.agent",
             "ProgramArguments": ["/Library/DropboxHelperTools/DropboxHelperInstaller"],
+            "WorkingDirectory": "/Library/DropboxHelperTools",
             "WatchPaths": ["/Library/PrivilegedHelperTools/com.dropbox.dbx.cli"],
             "QueueDirectories": ["/var/db/dropbox-queue"],
         ])
         #expect(plist.watchPaths == ["/Library/PrivilegedHelperTools/com.dropbox.dbx.cli"])
         #expect(plist.queueDirectories == ["/var/db/dropbox-queue"])
+        #expect(plist.workingDirectory == "/Library/DropboxHelperTools")
     }
 
     @Test("1Password-style plist with KeepAlive conditions dict normalizes to true")

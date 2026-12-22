@@ -18,6 +18,7 @@ extension NativeScanAdapter {
         let processChecker: any RunningProcessChecking
         let availableEcosystems: Set<RuleEcosystem>
         let sizeCache: DirectorySizeCache
+        let pathUse: PathUseIndex
         /// A single wall-clock reference captured once at scan start. Every rule's
         /// age/mtime filter and safety override resolves against this same instant,
         /// so a concurrent scan and a serial scan of the same tree classify a
@@ -146,6 +147,7 @@ extension NativeScanAdapter {
         }
 
         tagOwners(of: &out, rule: rule, blockedByApp: blockedByApp)
+        out = out.map { reviewingIfInUse($0, rule: rule, pathUse: context.pathUse) }
         return RuleEvaluation(results: out, searchCutShort: searchCutShort)
     }
 
@@ -289,9 +291,11 @@ extension NativeScanAdapter {
         let displayName = Self.displayName(forRule: rule, path: path)
         // Age-based overrides judge a folder by its most recent activity, not
         // only its own timestamps (see `newestActivity(inDirectory:since:)`).
-        let classifiedAccess = isDirectory && !(rule.safetyOverrides.isEmpty && profile.safetyOverrides.isEmpty)
-            ? Self.newestActivity(inDirectory: path, since: lastAccessed)
-            : lastAccessed
+        var classifiedAccess = lastAccessed
+        if isDirectory, !(rule.safetyOverrides.isEmpty && profile.safetyOverrides.isEmpty) {
+            let own = Self.newestActivity(inDirectory: path, since: lastAccessed)
+            classifiedAccess = [own, Self.projectActivity(of: path, rule: rule, now: now)].compactMap { $0 }.max()
+        }
 
         let base = ScanResult(
             id: "\(rule.id)-\(counter)",

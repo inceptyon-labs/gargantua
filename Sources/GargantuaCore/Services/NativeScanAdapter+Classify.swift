@@ -45,7 +45,7 @@ extension NativeScanAdapter {
                 classifier: classifier,
                 profile: profile
             ) {
-                return result
+                return Self.reviewingIfInUse(result, rule: rule, pathUse: pathUse())
             }
         }
         return nil

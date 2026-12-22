@@ -98,6 +98,7 @@ public struct DefaultLaunchdPlistParser: LaunchdPlistParsing {
             label: label,
             program: program,
             programArguments: programArguments,
+            workingDirectory: dict["WorkingDirectory"] as? String,
             bundleProgram: bundleProgram,
             machServices: machServices,
             sockets: sockets,

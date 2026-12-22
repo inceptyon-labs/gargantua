@@ -55,6 +55,9 @@ public struct LaunchdPlist: Sendable, Equatable {
     /// `ProgramArguments` — argv vector, with `[0]` being the executable.
     public let programArguments: [String]
 
+    /// `WorkingDirectory` — the folder the job runs in.
+    public let workingDirectory: String?
+
     /// `BundleProgram` — relative path inside an app bundle to the executable.
     /// Used by SMAppService-registered jobs (modern login items / agents). The
     /// caller resolves it against the registering app's bundle since launchd
@@ -98,6 +101,7 @@ public struct LaunchdPlist: Sendable, Equatable {
         label: String,
         program: String? = nil,
         programArguments: [String] = [],
+        workingDirectory: String? = nil,
         bundleProgram: String? = nil,
         machServices: [String] = [],
         sockets: [String] = [],
@@ -112,6 +116,7 @@ public struct LaunchdPlist: Sendable, Equatable {
         self.label = label
         self.program = program
         self.programArguments = programArguments
+        self.workingDirectory = workingDirectory
         self.bundleProgram = bundleProgram
         self.machServices = machServices
         self.sockets = sockets

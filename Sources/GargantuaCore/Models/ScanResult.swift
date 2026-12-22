@@ -21,7 +21,7 @@ public struct ScanResult: Codable, Sendable, Identifiable {
     public let confidence: Int
 
     /// One-line explanation of what this item is and why it's classified this way.
-    public let explanation: String
+    public var explanation: String
 
     /// Source attribution — which app or system process created this.
     public let source: SourceAttribution
