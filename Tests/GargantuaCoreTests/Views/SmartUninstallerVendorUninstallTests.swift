@@ -214,8 +214,12 @@ struct SmartUninstallerVendorUninstallTests {
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: demo.folder.appendingPathComponent("gone"))
         let emptied = makeRemnant(id: "rule-2", app: demo.app, path: folder.path, size: 5_000_000)
         let dangling = makeRemnant(id: "rule-3", app: demo.app, path: link.path)
+        // The root helper refuses links, so offering this one could only fail.
+        let helperLink = demo.folder.appendingPathComponent("helper-link")
+        try FileManager.default.createSymbolicLink(at: helperLink, withDestinationURL: demo.folder.appendingPathComponent("gone"))
+        let helper = makeRemnant(id: "rule-4", app: demo.app, category: .helpers, path: helperLink.path)
 
-        let plan = makePlan(app: demo.app).carryingOver([demo.cache, emptied, dangling])
+        let plan = makePlan(app: demo.app).carryingOver([demo.cache, emptied, dangling, helper])
 
         #expect(plan.remnants.map(\.path) == [demo.cache.path, link.path])
         #expect(plan.remnants.first?.size == 1)

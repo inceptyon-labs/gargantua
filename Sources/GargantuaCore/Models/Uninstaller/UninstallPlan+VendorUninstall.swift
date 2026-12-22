@@ -31,9 +31,13 @@ extension UninstallPlan {
     }
 
     /// Spotlight rules are preference entries, not files, so they always count as present.
-    /// A link to the removed app is itself a leftover, so links aren't followed.
+    /// A link to the removed app is itself a leftover, so links aren't followed, except
+    /// where only the root helper can delete: it refuses links.
     private static func isPresent(_ item: RemnantItem) -> Bool {
-        item.category == .spotlightRules || CleanupEngine.entryExists(atPath: item.path)
+        if item.category == .spotlightRules { return true }
+        return UninstallExecutor.needsPrivilegedHelper(category: item.category.rawValue, path: item.path)
+            ? FileManager.default.fileExists(atPath: item.path)
+            : CleanupEngine.entryExists(atPath: item.path)
     }
 
     /// Scan IDs count up per scan, so an ID from another scan can already belong

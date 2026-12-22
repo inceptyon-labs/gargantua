@@ -409,11 +409,14 @@ public final class UninstallExecutor: UninstallExecuting, Sendable {
     }
 
     private func requiresPrivilegedHelper(_ item: ScanResult) -> Bool {
-        item.category == RemnantCategory.launchDaemons.rawValue
-            || item.category == RemnantCategory.helpers.rawValue
-            || item.path.hasPrefix("/Library/LaunchDaemons/")
-            || item.path.hasPrefix("/Library/PrivilegedHelperTools/")
-            || isNonWritableApplicationsBundle(item)
+        Self.needsPrivilegedHelper(category: item.category, path: item.path) || isNonWritableApplicationsBundle(item)
+    }
+
+    static func needsPrivilegedHelper(category: String, path: String) -> Bool {
+        category == RemnantCategory.launchDaemons.rawValue
+            || category == RemnantCategory.helpers.rawValue
+            || path.hasPrefix("/Library/LaunchDaemons/")
+            || path.hasPrefix("/Library/PrivilegedHelperTools/")
     }
 
     private func isNonWritableApplicationsBundle(_ item: ScanResult) -> Bool {
