@@ -138,7 +138,7 @@ public final class CleanupEngine: Sendable {
         self.commandActionRunner = CommandActionCleanupRouter.production()
         self.ollamaModelRunner = OllamaModelCleanupRouter.production()
         self.privilegedHelper = privilegedHelper
-        self.fileExists = { FileManager.default.fileExists(atPath: $0) }
+        self.fileExists = Self.entryExists
         self.isAppRunning = { DefaultRunningProcessChecker().isRunning(identifier: $0) }
     }
 

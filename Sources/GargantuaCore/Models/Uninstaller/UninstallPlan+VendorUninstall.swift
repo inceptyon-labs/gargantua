@@ -31,10 +31,9 @@ extension UninstallPlan {
     }
 
     /// Spotlight rules are preference entries, not files, so they always count as present.
-    /// Follows symlinks, as `CleanupEngine` does. It treats a link whose target is gone
-    /// as already removed, so offering one would report a removal that didn't happen.
+    /// A link to the removed app is itself a leftover, so links aren't followed.
     private static func isPresent(_ item: RemnantItem) -> Bool {
-        item.category == .spotlightRules || FileManager.default.fileExists(atPath: item.path)
+        item.category == .spotlightRules || CleanupEngine.entryExists(atPath: item.path)
     }
 
     /// Scan IDs count up per scan, so an ID from another scan can already belong

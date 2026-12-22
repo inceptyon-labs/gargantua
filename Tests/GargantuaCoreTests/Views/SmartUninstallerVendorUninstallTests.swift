@@ -205,7 +205,7 @@ struct SmartUninstallerVendorUninstallTests {
         #expect(audit.entries.map(\.status) == [.attempted, .completed])
     }
 
-    @Test("Carries over current sizes, leaving out emptied folders and links to removed files")
+    @Test("Carries over current sizes, leaving out emptied folders but not links to removed files")
     func carriesOverCurrentState() throws {
         let demo = try DemoInstall()
         let folder = demo.folder.appendingPathComponent("emptied")
@@ -217,7 +217,7 @@ struct SmartUninstallerVendorUninstallTests {
 
         let plan = makePlan(app: demo.app).carryingOver([demo.cache, emptied, dangling])
 
-        #expect(plan.remnants.map(\.path) == [demo.cache.path])
+        #expect(plan.remnants.map(\.path) == [demo.cache.path, link.path])
         #expect(plan.remnants.first?.size == 1)
     }
 

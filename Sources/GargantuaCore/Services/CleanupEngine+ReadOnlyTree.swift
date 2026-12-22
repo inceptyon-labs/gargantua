@@ -58,3 +58,11 @@ extension CleanupEngine {
         }
     }
 }
+
+extension CleanupEngine {
+    /// Doesn't follow a symlink, so one whose target is gone still counts as there to remove.
+    static func entryExists(atPath path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0
+    }
+}
