@@ -125,21 +125,11 @@ extension RealDiskImageTests {
         func realEncryptedDiskImage() throws {
             try withTemporaryDirectory { directory in
                 let dmg = directory.appendingPathComponent("Foo.dmg")
-                let create = Process()
-                create.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-                create.arguments = [
+                try #require(try RealDiskImageTests.hdiutilFailure([
                     "create", "-size", "2m", "-fs", "HFS+", "-volname", "Foo",
                     "-encryption", "AES-128", "-stdinpass", dmg.path,
-                ]
-                let input = Pipe()
-                create.standardInput = input
-                create.standardOutput = FileHandle.nullDevice
-                create.standardError = FileHandle.nullDevice
-                try create.run()
-                input.fileHandleForWriting.write(Data("secret".utf8))
-                try? input.fileHandleForWriting.close()
-                create.waitUntilExit()
-                try #require(create.terminationStatus == 0 && FileManager.default.fileExists(atPath: dmg.path))
+                ], input: "secret") == nil)
+                try #require(FileManager.default.fileExists(atPath: dmg.path))
 
                 let work = directory.appendingPathComponent("work", isDirectory: true)
                 try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)

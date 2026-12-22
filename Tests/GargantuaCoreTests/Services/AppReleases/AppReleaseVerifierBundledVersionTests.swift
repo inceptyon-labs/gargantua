@@ -59,11 +59,11 @@ extension RealDiskImageTests {
             let source = directory.appendingPathComponent("src", isDirectory: true)
             let work = directory.appendingPathComponent("work", isDirectory: true)
             let dmg = directory.appendingPathComponent("Foo.dmg")
-            try #require(try run("/usr/bin/hdiutil", ["create", "-quiet", "-srcfolder", source.path, "-format", "UDZO", dmg.path]) == 0)
+            try #require(try RealDiskImageTests.hdiutilFailure(["create", "-srcfolder", source.path, "-format", "UDZO", dmg.path]) == nil)
             let mounts = work.appendingPathComponent("mounts", isDirectory: true)
             defer {
                 for volume in AppReleaseVerifier.mountedVolumes(under: mounts) {
-                    _ = try? run("/usr/bin/hdiutil", ["detach", "-force", "-quiet", volume])
+                    _ = try? RealDiskImageTests.hdiutilFailure(["detach", "-force", volume])
                 }
             }
 

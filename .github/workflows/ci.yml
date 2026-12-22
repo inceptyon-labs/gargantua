@@ -135,8 +135,11 @@ jobs:
       - name: Fail on compiler warnings under Sources/ and Tests/
         run: Scripts/check-source-warnings.sh --enable-code-coverage ${ACTOR_ISOLATION_GATE:?}
 
+      # RealDiskImageTests is skipped here and in the licensing run: the
+      # disk-image helper refuses work under the load of the full parallel
+      # suite. "Test real disk images" below runs it alone.
       - name: Test with coverage
-        run: swift test --enable-code-coverage ${ACTOR_ISOLATION_GATE:?}
+        run: swift test --enable-code-coverage ${ACTOR_ISOLATION_GATE:?} --skip RealDiskImageTests
 
       - name: Export lcov
         run: |
@@ -155,6 +158,17 @@ jobs:
             -instr-profile .build/debug/codecov/default.profdata \
             -ignore-filename-regex='.build|Tests' > coverage.lcov
 
+      # After the lcov export, because every `swift test` run overwrites the
+      # coverage profile, and before the licensing rebuild, so it reuses the
+      # build above. Nothing in these suites depends on the licensing flag, so
+      # one run is enough.
+      - name: Test real disk images
+        run: |
+          set -euo pipefail
+          swift test --enable-code-coverage ${ACTOR_ISOLATION_GATE:?} --filter RealDiskImageTests 2>&1 | tee disk-image-test.log
+          # A filter that matches nothing still exits 0.
+          grep -q "Test \"reads the app's version where a disk image mounts, copies nothing, and detaches\" passed" disk-image-test.log
+
       # The licensed configuration compiles in the trial clock and the license
       # gate, so every test wrapped in `#if GARGANTUA_LICENSING` — the whole
       # blocked-path corpus — is dead code in the run above. Runs after the
@@ -166,7 +180,7 @@ jobs:
           # the block's last command, so without it a missing sentinel would
           # be shrugged off and the step would still exit on the scan's status.
           set -euo pipefail
-          GARGANTUA_LICENSING=1 swift test ${ACTOR_ISOLATION_GATE:?} 2>&1 | tee licensed-test.log
+          GARGANTUA_LICENSING=1 swift test ${ACTOR_ISOLATION_GATE:?} --skip RealDiskImageTests 2>&1 | tee licensed-test.log
           # A licensing-only test has to appear in the output. Without this the
           # step would pass green if the flag never reached the compiler and the
           # unlicensed suite simply re-ran.
