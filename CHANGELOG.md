@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.5] - 2026-12-22
+
+### Added
+
+- **Vendor uninstallers in plan review.** When an app ships with its own uninstaller signed by the same team, Gargantua offers to run it first, warns that its deletions can't be previewed or undone, then reports whether the app is gone and what was left behind.
+
+### Changed
+
+- **Claude Sonnet 5.6 by default.** The built-in model list is refreshed, the output limit leaves room for thinking, and refusals are now reported.
+
+### Fixed
+
+- **Accurate AI spend cap.** The monthly cap now uses each model's own price instead of pricing every model as Sonnet.
+- **Safer ratings for active projects.** `node_modules` and `.venv` are now aged by project file and git activity, and anything used by a running process or launchd job is rated review at most, with the process or job named.
+- **Broken symlinks are removed.** Links with a missing target are now deleted instead of being reported as already gone.
+- **No more unremovable leftovers.** After a vendor uninstaller runs, Gargantua no longer offers broken links that only the root helper could delete and would refuse.
+
 ## [0.5.4] - 2026-12-12
 
 ### Changed
