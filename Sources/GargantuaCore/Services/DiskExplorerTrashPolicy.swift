@@ -387,22 +387,22 @@ enum DiskExplorerTrashPolicy {
     /// for Home paths — just a mount walk under Home, so `menuProtectedRoots`
     /// is passed to skip a redundant YAML parse) and recycles through
     /// NSWorkspace only if it's still `.home`, otherwise completes with the
-    /// block reason. Completion runs on the main actor with nil on success or
-    /// an error.
+    /// block reason. Completion runs on the main actor with the item's new
+    /// path in the Trash (nil if the system didn't report one) or an error.
     @MainActor
-    static func recycle(path: String, completion: @escaping @MainActor (Error?) -> Void) {
+    static func recycle(path: String, completion: @escaping @MainActor (Result<String?, any Error>) -> Void) {
         switch lexicalDecision(path: path) {
         case .blocked(let reason):
-            completion(DiskExplorerTrashError.blocked(reason: reason))
+            completion(.failure(DiskExplorerTrashError.blocked(reason: reason)))
         case .outsideHome:
             Task.detached {
                 let result = moveOutsideHomeItemToTrash(path: path)
                 await MainActor.run {
                     switch result {
-                    case .success:
-                        completion(nil)
+                    case .success(let name):
+                        completion(.success(NSHomeDirectory() + "/.Trash/" + name))
                     case .failure(let error):
-                        completion(error)
+                        completion(.failure(error))
                     }
                 }
             }
@@ -410,15 +410,16 @@ enum DiskExplorerTrashPolicy {
             switch decision(path: path, protectedRoots: menuProtectedRoots) {
             case .home:
                 let url = URL(fileURLWithPath: path)
-                NSWorkspace.shared.recycle([url]) { _, error in
+                NSWorkspace.shared.recycle([url]) { newURLs, error in
+                    let trashPath = newURLs.values.first?.path
                     Task { @MainActor in
-                        completion(error)
+                        completion(error.map { .failure($0) } ?? .success(trashPath))
                     }
                 }
             case .outsideHome:
-                completion(DiskExplorerTrashError.blocked(reason: "This item can't be trashed from Disk Explorer"))
+                completion(.failure(DiskExplorerTrashError.blocked(reason: "This item can't be trashed from Disk Explorer")))
             case .blocked(let reason):
-                completion(DiskExplorerTrashError.blocked(reason: reason))
+                completion(.failure(DiskExplorerTrashError.blocked(reason: reason)))
             }
         }
     }

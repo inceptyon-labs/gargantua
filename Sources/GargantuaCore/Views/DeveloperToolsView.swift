@@ -122,7 +122,7 @@ public struct DeveloperToolsView: View {
                 ConfirmationModalView(
                     items: [Self.confirmationItem(for: pendingExecution)],
                     allowsPermanentDelete: false,
-                    initialCleanupMethod: .toolNative,
+                    initialCleanupMethod: pendingExecution.operation.cleanupMethod,
                     onConfirm: { _ in confirmExecution(pendingExecution) },
                     onCancel: { session.pendingExecution = nil }
                 )

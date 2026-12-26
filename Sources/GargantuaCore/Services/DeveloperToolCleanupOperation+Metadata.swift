@@ -149,7 +149,8 @@ extension DeveloperToolCleanupOperation {
         case .goCleanModcache:
             ["clean", "-modcache"]
         case .cargoPurgeExtractedCaches:
-            ["cache", "purge-extracted"]
+            // Stable Cargo has no command for this; see `cleanupMethod`.
+            []
         }
     }
 
@@ -157,8 +158,23 @@ extension DeveloperToolCleanupOperation {
         [executable.path] + arguments
     }
 
+    /// What runs, as shown in the confirmation dialog and the audit log.
     public var commandName: String {
-        ([commandDisplayName] + arguments).joined(separator: " ")
+        switch self {
+        case .cargoPurgeExtractedCaches:
+            "Delete Cargo's registry/src and git/checkouts"
+        default:
+            ([commandDisplayName] + arguments).joined(separator: " ")
+        }
+    }
+
+    /// Cargo's own `cargo clean gc` is nightly-only, so Gargantua deletes the
+    /// extracted caches itself. Every other operation runs the tool's command.
+    public var cleanupMethod: CleanupMethod {
+        switch self {
+        case .cargoPurgeExtractedCaches: .delete
+        default: .toolNative
+        }
     }
 
     private var commandDisplayName: String {

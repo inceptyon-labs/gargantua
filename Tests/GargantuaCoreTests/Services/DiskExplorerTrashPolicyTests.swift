@@ -151,13 +151,13 @@ struct DiskExplorerTrashPolicyTests {
     @Test("recycle(path:) refuses root and never trashes anything")
     @MainActor
     func recycleRefusesRoot() async {
-        let error = await withCheckedContinuation { (continuation: CheckedContinuation<Error?, Never>) in
-            DiskExplorerTrashPolicy.recycle(path: "/") { error in
-                continuation.resume(returning: error)
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<String?, any Error>, Never>) in
+            DiskExplorerTrashPolicy.recycle(path: "/") { result in
+                continuation.resume(returning: result)
             }
         }
 
-        #expect(error != nil)
+        #expect(throws: DiskExplorerTrashError.self) { try result.get() }
     }
 
     @Test("recycle(path:) refuses a path outside every allowed location and never touches it")
@@ -168,13 +168,13 @@ struct DiskExplorerTrashPolicyTests {
         // regardless of where this machine's TMPDIR resolves.
         let outside = "/System/Library/DiskExplorerTrashPolicyTests-recycle-\(UUID().uuidString)"
 
-        let error = await withCheckedContinuation { (continuation: CheckedContinuation<Error?, Never>) in
-            DiskExplorerTrashPolicy.recycle(path: outside) { error in
-                continuation.resume(returning: error)
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<String?, any Error>, Never>) in
+            DiskExplorerTrashPolicy.recycle(path: outside) { result in
+                continuation.resume(returning: result)
             }
         }
 
-        #expect(error != nil)
+        #expect(throws: DiskExplorerTrashError.self) { try result.get() }
         #expect(!FileManager.default.fileExists(atPath: outside))
     }
 

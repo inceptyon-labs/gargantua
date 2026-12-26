@@ -47,26 +47,26 @@ Most cleaner apps optimize for a big "GB found" number and vague confidence. Gar
 
 ## What Makes Gargantua Different
 
-Mainstream cleaners are closed black boxes that ask you to trust an inflated number. Indie cleaners are usually a curated path list with no explanation of *why*. Gargantua is the only macOS cleaner that is open, auditable, agent-drivable, and explainable end to end.
+Gargantua shows which rule matched each file, how that rule is rated, and where it came from. The app and its rules are public, and an AI agent can run scans and cleanups over MCP, with protected items off limits.
 
-| | Typical cleaner | Gargantua |
-| --- | --- | --- |
-| **What you delete** | An opaque "1,000 junk files found" | Every item traces to a named rule with a `safe`/`review`/`protected` rating |
-| **Why it's safe** | Marketing copy | Per-item explanation from the rule's own metadata; AI can elaborate but **cannot downgrade** the rating |
-| **Who writes the rules** | Vendor, behind closed doors | Public, reviewed PRs in [`gargantua-rules`](https://github.com/inceptyon-labs/gargantua-rules); every bundled rule records the upstream commit it came from |
-| **Automation** | A button in a GUI | A local **MCP server**: Claude, Cursor, or Claude Code can scan and run guarded cleanups for you |
-| **AI** | Cloud, with your data | On-device by default (template or local MLX); cloud is opt-in, redacted, and spend-capped |
-| **Reversibility** | Permanent delete | Trash-first, with an audit log for every destructive attempt |
-| **Source** | Proprietary | AGPL-3.0; `swift build` produces a fully unlocked binary, no trial, no CTA |
+| Claim | Where to check it |
+| --- | --- |
+| Every bundled rule is public | The rule folders in [`Resources`](Sources/GargantuaCore/Resources), with the few files not synced from [`gargantua-rules`](https://github.com/inceptyon-labs/gargantua-rules) listed in [`rules-sync.json`](Sources/GargantuaCore/Resources/rules-sync.json) |
+| Some locations can never be cleaned, whatever a rule or a model says | [`protected_roots.yaml`](Sources/GargantuaCore/Resources/safety_policy/protected_roots.yaml) |
+| An agent can't clean a `protected` item | [`MCPCleanToolHandler+Validation.swift`](Sources/GargantuaCore/Services/MCP/MCPCleanToolHandler+Validation.swift) |
+| There is no telemetry | [PRIVACY.md](PRIVACY.md), which lists every request the app can make |
+| Text that looks like a token or key is masked before cloud AI sees it | [`CloudAIRedaction.swift`](Sources/GargantuaCore/Services/CloudAIRedaction.swift) |
+| A build from source is fully unlocked | [`Package.swift`](Package.swift), which leaves licensing off unless `GARGANTUA_LICENSING=1` is set |
+| Cleanups are logged | `~/Library/Logs/Gargantua/audit.json` on your Mac |
 
-The features that don't exist anywhere else in this category:
+In detail:
 
-- **A community rule-contribution model.** Cleanup logic isn't a vendor secret. It's a public, reviewed, versioned ruleset. Each bundled rule carries provenance (the exact `gargantua-rules` commit) surfaced in-app, so you can audit where a path came from and who reviewed it.
+- **A community rule-contribution model.** Cleanup logic is a public, versioned ruleset that takes pull requests. Each bundled rule carries provenance (the exact `gargantua-rules` commit) surfaced in-app, so you can audit where a path came from.
 - **A three-tier safety classification that AI can't override.** Findings are graded `safe` / `review` / `protected` before any UI sees them. A bundled protected-roots policy hard-blocks cleanup at filesystem roots no matter what a rule (or a model) says.
 - **Explainability as a first-class output.** Every finding answers "why is this here and why is it safe to remove", from rule metadata directly or from an optional local/cloud model that can add detail but never lower a rating.
-- **AI-agent automation over MCP.** Gargantua ships a local Model Context Protocol server with segregated read-only and destructive tool registries, bearer-token auth, per-connection rate limits, and a hard `protected` reject. No other cleaner lets an AI agent drive it under guardrails.
+- **AI-agent automation over MCP.** Gargantua ships a local Model Context Protocol server with segregated read-only and destructive tool registries, bearer-token auth, per-connection rate limits, and a hard `protected` reject.
 - **Local-first and telemetry-free.** The default explanation engine needs no network and no model. Local MLX inference runs entirely on Apple Silicon. There is no telemetry and no analytics. The official build makes two requests by itself: a daily check of its own update feed on GitHub, which you can turn off in Settings → About, and, once you activate a license, a check with Polar at launch and every six hours that sends the license key. App Updates checks run only when you start or schedule them; the App Store lookup sends Apple the bundle IDs of your App Store apps. [PRIVACY.md](PRIVACY.md) lists every request the app can make.
-- **Developer-native cleanup.** Tool-aware previews for Docker, Homebrew, Xcode simulators, pnpm, npm, Yarn, Go, and Cargo, run through each tool's own commands, not by blindly deleting directories.
+- **Developer-native cleanup.** Tool-aware previews and cleanup for Docker, Homebrew, Xcode simulators, pnpm, npm, Yarn, and Go, run through each tool's own commands. Cargo's cache cleanup command is still nightly-only, so Gargantua removes its extracted registry sources and git checkouts directly.
 - **Open and free at the source.** The paid build only gates the *execution* of destructive actions behind a one-time license; scans always run, and a clean source build is fully unlocked forever.
 
 ## Features

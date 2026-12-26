@@ -1,6 +1,9 @@
 import AppKit
 import GargantuaLicensing
+import OSLog
 import SwiftUI
+
+private let trashLogger = Logger(subsystem: "com.gargantua.core", category: "DiskExplorer")
 
 /// The context menu every Disk Explorer item shares (list rows, treemap tiles
 /// and the Focus card): Reveal in Finder, Copy Path and Move to Trash, with
@@ -122,13 +125,25 @@ struct DiskExplorerItemMenu: ViewModifier {
             // Report the failure rather than discarding it. Without this the
             // row simply stays put after a refresh, which is indistinguishable
             // from the delete never having been requested.
-            DiskExplorerTrashPolicy.recycle(path: item.path) { error in
-                if let error {
-                    trashError = error.localizedDescription
-                } else {
+            DiskExplorerTrashPolicy.recycle(path: item.path) { result in
+                switch result {
+                case .success(let trashPath):
+                    recordTrashed(trashPath: trashPath)
                     onItemTrashed?()
+                case .failure(let error):
+                    trashError = error.localizedDescription
                 }
             }
+        }
+    }
+
+    private func recordTrashed(trashPath: String?) {
+        do {
+            try AuditWriter().write(
+                DiskExplorerTrashPolicy.auditEntry(path: item.path, size: item.size, trashPath: trashPath)
+            )
+        } catch {
+            trashLogger.warning("Failed to write Disk Explorer audit entry: \(error.localizedDescription)")
         }
     }
 }

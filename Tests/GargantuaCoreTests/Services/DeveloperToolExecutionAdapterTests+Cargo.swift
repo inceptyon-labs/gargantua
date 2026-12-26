@@ -80,9 +80,12 @@ extension DeveloperToolExecutionAdapterTests {
         #expect(!FileManager.default.fileExists(atPath: registrySrc.path))
         #expect(!FileManager.default.fileExists(atPath: gitCheckouts.path))
         #expect(FileManager.default.fileExists(atPath: registryCache.path))
-        #expect(result.commandPreview == [cargo.path, "cache", "purge-extracted"])
+        // Gargantua deletes these folders itself, so nothing may claim a
+        // Cargo command ran.
+        #expect(result.commandPreview.isEmpty)
         #expect(result.estimatedBytesFreed > 0)
-        #expect(entry.command == "cargo cache purge-extracted")
+        #expect(entry.command == "Delete Cargo's registry/src and git/checkouts")
+        #expect(audit.entries.allSatisfy { $0.cleanupMethod == .delete })
         #expect(entry.status == .completed)
         #expect(entry.files.map(\.path).sorted() == [gitCheckouts.path, registrySrc.path].sorted())
         #expect(!entry.files.map(\.path).contains(missingRegistrySrc.path))

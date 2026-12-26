@@ -170,7 +170,9 @@ struct DeveloperToolsViewConfirmationItemTests {
             preview: cargo
         ))
 
-        #expect(item.path == "cargo cache purge-extracted")
+        #expect(item.path == "Delete Cargo's registry/src and git/checkouts")
+        #expect(DeveloperToolCleanupOperation.cargoPurgeExtractedCaches.cleanupMethod == .delete)
+        #expect(DeveloperToolCleanupOperation.pnpmStorePrune.cleanupMethod == .toolNative)
         #expect(item.size == 12_000_000)
         #expect(item.source.name == "Cargo")
         #expect(item.explanation.contains("recreate"))

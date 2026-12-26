@@ -111,7 +111,6 @@ public struct DeveloperToolExecutionAdapter: Sendable {
             return try executeCargoCachePurge(
                 operation,
                 preview: preview,
-                executable: executable,
                 confirmationMethod: confirmationMethod
             )
         }
@@ -233,12 +232,10 @@ public struct DeveloperToolExecutionAdapter: Sendable {
     private func executeCargoCachePurge(
         _ operation: DeveloperToolCleanupOperation,
         preview: DeveloperToolPreview,
-        executable: URL,
         confirmationMethod: ConfirmationTier
     ) throws -> DeveloperToolExecutionResult {
         let targets = preview.items.compactMap(Self.cargoPurgeTarget)
         let estimatedBytes = operation.estimatedReclaimableBytes(in: preview) ?? 0
-        let commandPreview = operation.commandPreview(executable: executable)
         let entryID = UUID()
 
         // The intent record names the candidate targets, not the removed ones:
@@ -252,7 +249,7 @@ public struct DeveloperToolExecutionAdapter: Sendable {
             files: targets.map { AuditFile(path: $0.path, size: $0.bytes) },
             safetyLevel: operation.safety,
             confirmationMethod: confirmationMethod,
-            cleanupMethod: .toolNative,
+            cleanupMethod: operation.cleanupMethod,
             bytesFreed: 0,
             status: .attempted
         ))
@@ -279,7 +276,7 @@ public struct DeveloperToolExecutionAdapter: Sendable {
                 files: removedFiles,
                 safetyLevel: operation.safety,
                 confirmationMethod: confirmationMethod,
-                cleanupMethod: .toolNative,
+                cleanupMethod: operation.cleanupMethod,
                 bytesFreed: 0,
                 status: .completed
             ))
@@ -298,7 +295,7 @@ public struct DeveloperToolExecutionAdapter: Sendable {
             files: removedFiles,
             safetyLevel: operation.safety,
             confirmationMethod: confirmationMethod,
-            cleanupMethod: .toolNative,
+            cleanupMethod: operation.cleanupMethod,
             bytesFreed: removedBytes,
             status: .completed
         ))
@@ -308,7 +305,7 @@ public struct DeveloperToolExecutionAdapter: Sendable {
             : removedFiles.map { "Removed \($0.path)" }.joined(separator: "\n") + "\n"
         return DeveloperToolExecutionResult(
             operation: operation,
-            commandPreview: commandPreview,
+            commandPreview: [],
             output: ProcessOutput(stdout: stdout, stderr: "", exitCode: 0),
             estimatedBytesFreed: estimatedBytes
         )
