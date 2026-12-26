@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.6] - 2026-12-26
+
+### Added
+
+- **Installer files found through package receipts.** The Uninstaller now uses receipts to find files an app's installer placed, ignoring other vendors' receipts and those shared with apps still installed, and protects items that need an administrator.
+
+### Changed
+
+- **Updated dependencies.** Sparkle, which delivers app updates, moves to 2.11.0, and the Yams YAML library moves to 6.4.1.
+
+### Fixed
+
+- **Accurate disk sizes in Disk Explorer.** It now skips `/.nofollow` and other aliases at the disk root, so the disk is no longer counted twice.
+- **No premature "nothing found" on the Dashboard.** Triage is now treated as finished only when the whole triage request is done, not when its first scan ends.
+- **Disk Explorer trashes are logged.** Items you trash from Disk Explorer now appear in the log.
+- **Cargo cleanup recorded correctly.** It is now recorded as a direct delete.
+- **License changes survive background checks.** A check that finishes late can no longer restore a deactivated license or delete a newly activated key.
+- **Failed deactivations are reported.** If Polar never receives a deactivation, it is no longer shown as successful while the activation slot stays in use.
+- **Betas stay on the beta channel.** Beta releases are no longer published as the latest release, which would have offered them to every install and moved the Homebrew cask to them.
+
+### Security
+
+- **Scans stay inside the scan root.** A symlinked folder, such as one in a cloned repo, can no longer pull files from elsewhere on disk into Deep Clean's safe results.
+
 ## [0.5.5] - 2026-12-22
 
 ### Added
