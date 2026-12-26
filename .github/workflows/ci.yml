@@ -5,6 +5,11 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
+
+# The macOS jobs run on pull requests and by hand, not on pushes to main:
+# GitHub often has no Mac runner free and marks the run failed after 15
+# minutes. Before a release, run them with `gh workflow run CI --ref main`.
 
 permissions:
   contents: read
@@ -27,6 +32,7 @@ jobs:
 
   lint:
     name: SwiftLint & SwiftFormat
+    if: github.event_name != 'push'
     runs-on: macos-26
 
     steps:
@@ -53,6 +59,7 @@ jobs:
 
   test:
     name: Swift Tests
+    if: github.event_name != 'push'
     # macos-26 with the latest stable Xcode is required: a transitive
     # SwiftPM dependency (mlx-swift 0.32+, pulled in by mlx-swift-lm)
     # declares `// swift-tools-version: 6.3`, which needs Xcode 26.4+ /

@@ -125,7 +125,7 @@ brew install cmark
 
 Use this before every cut. `Scripts/publish.sh` enforces most of it as a preflight but the human-side bits (CHANGELOG, version bump) are on you.
 
-- [ ] `main` is green: `swift test` passes locally; CI is green on the merge commit.
+- [ ] `main` is green: `swift test` passes locally; CI is green on the release commit. Pushes to `main` skip the macOS jobs, so start them with `gh workflow run CI --ref main`.
 - [ ] `git status` is clean: no uncommitted edits, no untracked release artifacts in `dist/`.
 - [ ] `CHANGELOG.md` has an `[Unreleased]` block describing user-visible changes; ready to be retitled to `[X.Y.Z]`.
 - [ ] You're on the commit you want to ship.
