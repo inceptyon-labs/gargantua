@@ -407,3 +407,25 @@ struct DirectorySizeScannerTests {
         #expect(observed == 1)
     }
 }
+
+// MARK: - Disk root
+
+extension DirectorySizeScannerTests {
+    @Test("The disk root's path aliases are skipped; same-named folders elsewhere are not")
+    func rootPathAliasesAreSkipped() throws {
+        let root = try makeFixture()
+        defer { cleanup(root) }
+        let lookalike = root.appendingPathComponent(".nofollow", isDirectory: true)
+        try FileManager.default.createDirectory(at: lookalike, withIntermediateDirectories: true)
+
+        func isSkipped(_ url: URL) -> Bool {
+            if case .skip = classifyChild(url, fm: .default, mountRootCheck: { _ in (false, false) }) { return true }
+            return false
+        }
+
+        for alias in ["/.nofollow", "/.nofollow/", "/.resolve", "/.vol"] {
+            #expect(isSkipped(URL(fileURLWithPath: alias, isDirectory: true)), "\(alias)")
+        }
+        #expect(!isSkipped(lookalike))
+    }
+}

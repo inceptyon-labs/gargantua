@@ -1,6 +1,6 @@
 extension DashboardRoadmapPlanner {
     var steps: [DashboardRoadmapStep] {
-        if scanProgress.isScanning {
+        if isTriageRunning {
             return scanningRoadmap
         }
 

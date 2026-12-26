@@ -55,6 +55,10 @@ public struct DashboardView: View {
         session.hasRunTriageScan
     }
 
+    private var isTriageRunning: Bool {
+        session.isTriageRequestInFlight
+    }
+
     private let collector = SystemMetricCollector()
 
     @MainActor
@@ -120,7 +124,7 @@ public struct DashboardView: View {
             subtitle: "Glance the system. Pick where to dig in next.",
             subtitleStyle: .voice
         ) {
-            if hasRunTriageScan || scanProgress.isScanning {
+            if hasRunTriageScan {
                 triageRefreshButton
             }
         }
@@ -129,7 +133,7 @@ public struct DashboardView: View {
     private var triageRefreshButton: some View {
         Button(action: startTriageScan) {
             HStack(spacing: GargantuaSpacing.space1) {
-                if scanProgress.isScanning {
+                if isTriageRunning {
                     AccretionDiskView(activityRate: 14, size: 12, color: GargantuaColors.accent)
                     Text("Scanning")
                         .font(GargantuaFonts.label)
@@ -143,7 +147,7 @@ public struct DashboardView: View {
             .foregroundStyle(GargantuaColors.accent)
         }
         .buttonStyle(.plain)
-        .disabled(scanProgress.isScanning)
+        .disabled(isTriageRunning)
         .keyboardShortcut("r", modifiers: .command)
         .help("Re-run triage to refresh reclaimable estimates after a cleanup (⌘R)")
         .accessibilityLabel("Re-run triage")
@@ -188,7 +192,7 @@ public struct DashboardView: View {
     private var roadmapSection: some View {
         DashboardRoadmapView(
             steps: roadmapSteps,
-            isScanning: scanProgress.isScanning,
+            isScanning: isTriageRunning,
             onAction: performRoadmapAction
         )
     }
@@ -234,12 +238,13 @@ public struct DashboardView: View {
 
     @ViewBuilder
     private var triageEvidenceSection: some View {
-        if hasRunTriageScan || scanProgress.isScanning {
+        if hasRunTriageScan {
             DashboardSection(title: "TRIAGE EVIDENCE") {
                 DashboardTriageEvidenceView(
                     alerts: alerts,
                     hasRunTriage: hasRunTriageScan,
                     scanProgress: scanProgress,
+                    isTriageRunning: isTriageRunning,
                     triageFailure: session.triageFailure,
                     onNavigate: navigateTo,
                     onScan: startTriageScan
@@ -394,6 +399,7 @@ private extension DashboardView {
         DashboardRoadmapPlanner(
             alerts: alerts,
             scanProgress: scanProgress,
+            isTriageRunning: isTriageRunning,
             hasRunTriageScan: hasRunTriageScan,
             triageIsStale: session.triageIsStale,
             triageAgeLabel: session.triageAgeLabel,

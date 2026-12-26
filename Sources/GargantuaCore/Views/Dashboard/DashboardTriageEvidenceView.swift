@@ -4,6 +4,7 @@ struct DashboardTriageEvidenceView: View {
     let alerts: [AlertItem]
     let hasRunTriage: Bool
     let scanProgress: ScanProgress
+    let isTriageRunning: Bool
     /// Non-nil when the last triage threw. Drives the failure state so a scan
     /// that crashed is never rendered as a clean bill of health.
     let triageFailure: String?
@@ -12,7 +13,7 @@ struct DashboardTriageEvidenceView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if scanProgress.isScanning {
+            if isTriageRunning {
                 progressContent
             } else if let triageFailure {
                 // A scan that threw finishes with zero items, which is

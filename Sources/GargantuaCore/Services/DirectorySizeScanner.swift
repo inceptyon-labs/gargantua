@@ -12,6 +12,10 @@ enum ChildKind {
     case unreadableDirectory
 }
 
+/// Folders at the disk root that macOS uses as path prefixes, not as storage.
+/// `/.nofollow/` resolves to `/` itself, so sizing it counts the disk again.
+private let rootPathAliases: Set<String> = ["/.nofollow", "/.resolve", "/.vol"]
+
 /// Hidden folders are listed like any other: dot folders (`.git`, `~/.cache`,
 /// `~/.ollama`) and UF_HIDDEN system folders (/opt, /usr, /Volumes). Their
 /// bytes are part of the parent's size, so leaving them out made a folder's
@@ -22,6 +26,11 @@ func classifyChild(
     fm: FileManager,
     mountRootCheck: @Sendable (URL) -> (isMountRoot: Bool, isNetwork: Bool)
 ) -> ChildKind {
+    // `path` keeps the trailing slash for `/.nofollow/`.
+    let path = child.path
+    if rootPathAliases.contains(path.hasSuffix("/") ? String(path.dropLast()) : path) {
+        return .skip
+    }
     if (try? child.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
         return .skip
     }

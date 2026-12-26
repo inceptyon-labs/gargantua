@@ -4,6 +4,10 @@ import Foundation
 struct DashboardRoadmapPlanner {
     let alerts: [AlertItem]
     let scanProgress: ScanProgress
+    /// True until the triage results are in. `scanProgress.isScanning` turns
+    /// false as soon as the first of triage's scans ends, before there are
+    /// any alerts to show.
+    let isTriageRunning: Bool
     let hasRunTriageScan: Bool
     let triageIsStale: Bool
     let triageAgeLabel: String
@@ -17,7 +21,7 @@ struct DashboardRoadmapPlanner {
     var triageFailure: String?
 
     var headline: String {
-        if scanProgress.isScanning { return "Building the cleanup roadmap" }
+        if isTriageRunning { return "Building the cleanup roadmap" }
         if triageFailure != nil { return "Triage didn't finish — run it again" }
         if !hasRunTriageScan { return "Run triage, then follow the tool roadmap" }
         if triageIsStale {
@@ -28,7 +32,7 @@ struct DashboardRoadmapPlanner {
     }
 
     var detail: String {
-        if scanProgress.isScanning {
+        if isTriageRunning {
             return "The triage scan is checking lightweight local rules and grouping findings by the tool that should handle them."
         }
         if let triageFailure {
@@ -53,7 +57,7 @@ struct DashboardRoadmapPlanner {
     }
 
     var statusPill: String {
-        if scanProgress.isScanning { return "triage running" }
+        if isTriageRunning { return "triage running" }
         if triageFailure != nil { return "triage failed" }
         if !hasRunTriageScan { return "triage not run" }
         if triageIsStale { return "triage \(triageAgeLabel) · refresh" }
