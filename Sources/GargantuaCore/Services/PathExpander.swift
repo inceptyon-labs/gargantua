@@ -295,6 +295,8 @@ public struct PathExpander: Sendable {
         state: WalkState
     ) {
         let child = (path as NSString).appendingPathComponent(segment)
+        // A link here (say, in a cloned repo) can lead out of the scan root. As the last segment only the link itself is removed.
+        if !rest.isEmpty, (try? FileManager.default.destinationOfSymbolicLink(atPath: child)) != nil { return }
         if FileManager.default.fileExists(atPath: child) {
             walk(atPath: child, remaining: rest, depth: depth + 1, results: &results, state: state)
         }

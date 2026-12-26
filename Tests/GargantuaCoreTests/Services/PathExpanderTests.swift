@@ -363,6 +363,21 @@ struct PathExpanderTests {
         #expect(paths.contains(fixture.root.appendingPathComponent("linked-nm").path) == false)
     }
 
+    @Test("A symlinked folder in the middle of a pattern is not walked through")
+    func symlinkedMiddleSegmentSkipped() throws {
+        let fixture = try Self.makeFixture()
+        let outside = try fixture.makeDir("outside")
+        try fixture.makeDir("outside/build")
+        try fixture.makeDir("roots/real/.aws-sam/build")
+        try fixture.makeDir("roots/cloned")
+        try fixture.makeSymlink(at: "roots/cloned/.aws-sam", pointingTo: outside)
+        let root = fixture.root.appendingPathComponent("roots")
+
+        let result = PathExpander().expand(pattern: "**/.aws-sam/build", roots: [root])
+
+        #expect(result.paths == [root.appendingPathComponent("real/.aws-sam/build").path])
+    }
+
     // MARK: - fnmatch
 
     @Test("fnmatch handles prefix, suffix, contains, and pure *")
