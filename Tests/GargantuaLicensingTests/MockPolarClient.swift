@@ -7,6 +7,8 @@ final class MockPolarClient: PolarLicenseValidating, @unchecked Sendable {
     var activateResult: Result<PolarActivation, PolarLicenseError>
     var validateResult: Result<PolarValidation, PolarLicenseError>
     var deactivateError: PolarLicenseError?
+    /// Runs while a validate request is in flight, before its answer arrives.
+    var duringValidate: (@Sendable () async throws -> Void)?
 
     // Counters are read from other executors while the client mutates them
     // (e.g. the periodic-revalidation test polls from @MainActor). Guard them
@@ -46,6 +48,7 @@ final class MockPolarClient: PolarLicenseValidating, @unchecked Sendable {
             _validateCount += 1
             _lastValidatedActivationId = activationId
         }
+        try await duringValidate?()
         return try validateResult.get()
     }
 

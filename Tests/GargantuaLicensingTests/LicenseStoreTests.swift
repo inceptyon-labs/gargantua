@@ -200,6 +200,35 @@ struct LicenseStoreTests {
         #expect(store.loadCachedReceipt() != nil)
     }
 
+    @Test("A deactivation that finishes during revalidation is not undone")
+    func revalidateKeepsConcurrentDeactivation() async throws {
+        let client = MockPolarClient()
+        let store = makeStore(client: client)
+        try await store.activate(key: "GARG-1")
+
+        client.duringValidate = { try await store.deactivate() }
+        let result = try await store.revalidate()
+
+        #expect(result == nil)
+        #expect(store.loadCachedReceipt() == nil)
+    }
+
+    @Test("A key activated during revalidation survives the old key's 404")
+    func revalidateKeepsConcurrentActivation() async throws {
+        let client = MockPolarClient(validateResult: .failure(.notFound))
+        let store = makeStore(client: client)
+        try await store.activate(key: "GARG-OLD")
+
+        client.activateResult = .success(
+            PolarActivation(activationId: "act-2", status: .granted, email: nil, name: nil)
+        )
+        client.duringValidate = { _ = try await store.activate(key: "GARG-NEW") }
+        let result = try await store.revalidate()
+
+        #expect(result?.key == "GARG-NEW")
+        #expect(store.loadCachedReceipt()?.activationId == "act-2")
+    }
+
     @Test("Deactivate calls the server and clears the cache")
     func deactivateClears() async throws {
         let client = MockPolarClient()
@@ -212,9 +241,22 @@ struct LicenseStoreTests {
         #expect(store.loadCachedReceipt() == nil)
     }
 
-    @Test("Deactivate still clears the cache when the server call fails")
+    @Test("Deactivate clears the cache and reports a failed server call")
     func deactivateClearsEvenOnError() async throws {
         let client = MockPolarClient(deactivateError: .network("offline"))
+        let store = makeStore(client: client)
+        try await store.activate(key: "GARG-1")
+
+        await #expect(throws: PolarLicenseError.network("offline")) {
+            try await store.deactivate()
+        }
+
+        #expect(store.loadCachedReceipt() == nil)
+    }
+
+    @Test("Deactivate succeeds when the server no longer has the activation")
+    func deactivateTreatsNotFoundAsDone() async throws {
+        let client = MockPolarClient(deactivateError: .notFound)
         let store = makeStore(client: client)
         try await store.activate(key: "GARG-1")
 

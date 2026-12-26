@@ -150,6 +150,10 @@ public final class LicenseStore: @unchecked Sendable {
     /// 404 (key gone, stale activation) or a key for another product, clears
     /// the cache. Network errors
     /// propagate without touching the cache so offline grace still applies.
+    ///
+    /// The answer is applied only if the store still holds the receipt that was
+    /// checked. An activation or deactivation that finished during the round
+    /// trip wins, and what it stored is returned.
     @discardableResult
     public func revalidate() async throws -> LicenseReceipt? {
         guard let cached = loadCachedReceipt() else { return nil }
@@ -162,27 +166,32 @@ public final class LicenseStore: @unchecked Sendable {
                     name: result.name,
                     at: now()
                 )
-                try save(updated)
-                return updated
+                return try replaceIfCurrent(cached, with: updated) ? updated : loadCachedReceipt()
             }
-            try clear()
-            return nil
         } catch PolarLicenseError.notFound {
-            try clear()
-            return nil
+            // Falls through to the clear below.
         } catch PolarLicenseError.wrongProduct {
-            try clear()
-            return nil
+            // Falls through to the clear below.
         }
+        return try replaceIfCurrent(cached, with: nil) ? nil : loadCachedReceipt()
     }
 
+    /// Clears the local receipt whether or not the server could be reached, so
+    /// this Mac stops claiming a license. Throws when the activation slot may
+    /// still be in use, so the caller can say so.
     public func deactivate() async throws {
+        var serverError: (any Error)?
         if let cached = loadCachedReceipt() {
-            // Best-effort: free the server slot. Even if the network call
-            // fails, drop the local cache so the Mac stops claiming a license.
-            try? await client.deactivate(key: cached.key, activationId: cached.activationId)
+            do {
+                try await client.deactivate(key: cached.key, activationId: cached.activationId)
+            } catch PolarLicenseError.notFound {
+                // The activation is already gone, so the slot is free.
+            } catch {
+                serverError = error
+            }
         }
         try clear()
+        if let serverError { throw serverError }
     }
 
     // MARK: - Persistence
@@ -190,6 +199,33 @@ public final class LicenseStore: @unchecked Sendable {
     public func save(_ receipt: LicenseReceipt) throws {
         lock.lock()
         defer { lock.unlock() }
+        try writeLocked(receipt)
+    }
+
+    public func clear() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try deleteLocked()
+    }
+
+    /// Saves `updated` (or clears the store when it is `nil`) only while the
+    /// store still holds the activation in `expected`. Returns whether it did.
+    private func replaceIfCurrent(_ expected: LicenseReceipt, with updated: LicenseReceipt?) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let data = try? storage.read(),
+              let stored = try? JSONDecoder().decode(LicenseReceipt.self, from: data),
+              stored.key == expected.key, stored.activationId == expected.activationId
+        else { return false }
+        if let updated {
+            try writeLocked(updated)
+        } else {
+            try deleteLocked()
+        }
+        return true
+    }
+
+    private func writeLocked(_ receipt: LicenseReceipt) throws {
         do {
             let data = try JSONEncoder().encode(receipt)
             try storage.write(data)
@@ -198,9 +234,7 @@ public final class LicenseStore: @unchecked Sendable {
         }
     }
 
-    public func clear() throws {
-        lock.lock()
-        defer { lock.unlock() }
+    private func deleteLocked() throws {
         do {
             try storage.delete()
         } catch {

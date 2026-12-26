@@ -64,15 +64,18 @@ struct LicenseSettingsSection: View {
                     GargantuaButton("Deactivate this Mac", icon: "minus.circle", tone: .neutral) {
                         Task {
                             isWorking = true
-                            // Report the outcome. A failed deactivation leaves
-                            // the activation slot consumed, and the card would
-                            // otherwise just keep saying "Licensed to …" — the
-                            // user has no way to tell it did not work.
+                            // Report the outcome. A failed server call leaves
+                            // the activation slot in use even though the
+                            // license is gone from this Mac.
                             switch await model.deactivate() {
                             case .success:
                                 inlineFeedback = .success("This Mac has been deactivated.")
                             case .failure(let error):
-                                inlineFeedback = .error(LicenseErrorCopy.message(for: error))
+                                if case .licensed = model.state {
+                                    inlineFeedback = .error(LicenseErrorCopy.message(for: error))
+                                } else {
+                                    inlineFeedback = .error(LicenseErrorCopy.slotNotReleased)
+                                }
                             }
                             isWorking = false
                         }

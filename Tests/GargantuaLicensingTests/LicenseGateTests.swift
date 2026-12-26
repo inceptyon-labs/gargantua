@@ -43,6 +43,18 @@ struct LicenseGateTests {
         #expect(client.deactivateCount == 1)
     }
 
+    @Test("A deactivation the server didn't confirm is reported, and the license is gone")
+    func failedDeactivationIsReported() async {
+        let (gate, store) = makeGate(client: MockPolarClient(deactivateError: .network("offline")))
+        _ = await gate.activate(key: "GARG-1")
+
+        guard case .failure(.network("offline")) = await gate.deactivate() else {
+            Issue.record("Expected the network failure")
+            return
+        }
+        #expect(store.loadCachedReceipt() == nil)
+    }
+
     #if GARGANTUA_LICENSING
         @Test("Fresh install enters trial mode and allows destructive actions")
         func freshInstallAllowsTrial() async {

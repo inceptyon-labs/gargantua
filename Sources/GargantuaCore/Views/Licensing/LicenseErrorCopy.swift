@@ -3,6 +3,10 @@ import GargantuaLicensing
 /// User-facing copy for Polar activation failures. Shared by the Settings pane
 /// and the unlock sheet so the messaging stays consistent.
 enum LicenseErrorCopy {
+    /// Deactivation removed the license here, but the server didn't confirm.
+    static let slotNotReleased = "The license was removed from this Mac, but the license server couldn't be told, "
+        + "so this Mac may still count toward your 3. Use Manage Devices below to remove it."
+
     static func message(for error: PolarLicenseError) -> String {
         switch error {
         case .activationLimitReached:
