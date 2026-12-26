@@ -150,7 +150,7 @@ The interactive script does the whole flow:
 8. Runs `Scripts/publish.sh`, which:
    1. Runs `Scripts/release.sh --ci` → builds the DMG, signs, notarizes app + DMG, staples both, runs `spctl --assess`, and stages `dist/sparkle-updates/appcast.xml` plus `dist/Gargantua-X.Y.Z.dmg`.
    2. Computes the DMG SHA-256.
-   3. Pulls the previous release's `appcast.xml` (so item entries stay cumulative) before regenerating.
+   3. For a beta, starts from the published `appcast.xml` so the stable entry stays in the feed. A stable release's `appcast.xml` lists only itself.
    4. Pushes the `vX.Y.Z` tag if GitHub doesn't have it yet, then runs `gh release create vX.Y.Z --verify-tag` with the DMG and the new `appcast.xml` attached, plus per-version markdown release notes. It stops before the build if GitHub already has `vX.Y.Z` on a different commit.
    5. Renders `Casks/gargantua.rb` via `Scripts/release/render-cask.sh`, clones `inceptyon-labs/homebrew-tap`, and commits + pushes the cask update.
 9. Prompts whether to push `main` and the new tag to `origin`. Decline and the tag stays local: you can re-cut without history rewriting.
@@ -179,7 +179,14 @@ If the publish step fails partway through, the local tag is left in place. After
 3. If a newer version exists, Sparkle downloads the DMG, verifies its EdDSA signature against the public key, and offers to install.
 4. Users on the **beta** channel see pre-release entries that include `<sparkle:channel>beta</sparkle:channel>` in the appcast item; stable users don't.
 
-To ship a beta, tag `vX.Y.Z-beta.N` and let `generate_appcast` mark it as beta automatically (it inspects the version string). Beta opt-in is a toggle in Settings → About.
+To ship a beta, tag `vX.Y.Z-beta.N` (or pick Beta in `Scripts/release-interactive.sh`). `alpha` and `rc` tags are handled the same way and also go to the `beta` channel. `Scripts/publish.sh` then:
+
+- passes `--channel beta` to `generate_appcast`, which does not work out the channel from the version string;
+- creates the GitHub Release as a pre-release, so `releases/latest`, and with it the feed URL, stays on the stable version;
+- replaces `appcast.xml` on the latest stable release with one that has both the stable and the beta entry, because that is the feed beta users read too;
+- leaves the Homebrew cask alone.
+
+The next stable release publishes a feed without the beta. Beta opt-in is a toggle in Settings → About.
 
 ## Troubleshooting
 

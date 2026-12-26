@@ -210,14 +210,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release create "v${VERSION}" \
+          # Same handling of pre-releases as Scripts/publish.sh.
+          args=()
+          case "$VERSION" in
+            *-alpha.*|*-beta.*|*-rc.*) args+=(--prerelease) ;;
+          esac
+          gh release create "v${VERSION}" ${args[@]+"${args[@]}"} \
             --title "Gargantua ${VERSION}" \
             --notes-file "$RELEASE_NOTES_PATH" \
             "dist/Gargantua-${VERSION}.dmg" \
             "dist/sparkle-updates/appcast.xml"
+          if [ "${#args[@]}" -gt 0 ]; then
+            STABLE_TAG=$(gh release view --json tagName -q .tagName)
+            gh release upload "$STABLE_TAG" dist/sparkle-updates/appcast.xml --clobber
+          fi
 
       - name: Bump Homebrew tap formula
-        if: env.IS_DRY_RUN != 'true' && env.HOMEBREW_TAP_TOKEN_PRESENT == 'true'
+        if: env.IS_DRY_RUN != 'true' && env.HOMEBREW_TAP_TOKEN_PRESENT == 'true' && !contains(env.VERSION, '-')
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_PUSH_TOKEN }}
         run: |

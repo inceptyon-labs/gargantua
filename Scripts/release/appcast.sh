@@ -85,8 +85,29 @@ GENERATE_APPCAST_FLAGS=()
 if [ -n "${SPARKLE_ED_KEY_FILE:-}" ]; then
     GENERATE_APPCAST_FLAGS+=(--ed-key-file "$SPARKLE_ED_KEY_FILE")
 fi
-if [ -n "${SPARKLE_DOWNLOAD_URL_PREFIX:-}" ]; then
+if [ -n "${SPARKLE_DOWNLOAD_URL_PREFIX:-}" ] && ! is_prerelease "$VERSION"; then
     GENERATE_APPCAST_FLAGS+=(--download-url-prefix "$SPARKLE_DOWNLOAD_URL_PREFIX")
+fi
+
+# A pre-release goes on Sparkle's beta channel, which only people who picked
+# Beta in Settings see. The feed is the appcast attached to the latest stable
+# release, so start from that one and add the beta next to its entries.
+# "latest/download" never resolves to a pre-release, so the beta's own files
+# need the tag's URL.
+if is_prerelease "$VERSION"; then
+    case "$SPARKLE_FEED_URL" in
+        */releases/latest/download/*) ;;
+        *) die "don't know where a beta's files go for SPARKLE_FEED_URL=$SPARKLE_FEED_URL" ;;
+    esac
+    BETA_URL_PREFIX="${SPARKLE_FEED_URL%%/latest/download/*}/download/v$VERSION/"
+    GENERATE_APPCAST_FLAGS+=(
+        --channel beta
+        --download-url-prefix "$BETA_URL_PREFIX"
+        --release-notes-url-prefix "$BETA_URL_PREFIX"
+    )
+    log "Fetching the current appcast to add the beta to..."
+    run curl -fsSL -o "$UPDATES_DIR/$APPCAST_NAME" "$SPARKLE_FEED_URL" \
+        || die "could not fetch $SPARKLE_FEED_URL; without it, publishing would drop the stable entry"
 fi
 
 log "Generating signed appcast ($APPCAST_NAME)..."

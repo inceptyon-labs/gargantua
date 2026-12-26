@@ -12,6 +12,10 @@
 # Outputs (in addition to release.sh's outputs under dist/):
 #   - GitHub Release vX.Y.Z on $REPO with Gargantua-X.Y.Z.dmg + appcast.xml.
 #   - Casks/gargantua.rb committed and pushed to $TAP_REPO.
+#
+# A pre-release tag (vX.Y.Z-beta.N, also alpha and rc) becomes a GitHub
+# pre-release, is added to the latest stable release's appcast on the beta
+# channel, and leaves the Homebrew cask alone.
 
 set -euo pipefail
 
@@ -113,6 +117,11 @@ else
     VERSION="0.0.0-$(git rev-parse --short HEAD)"
     TAG="v$VERSION"
 fi
+
+PRERELEASE=0
+case "$VERSION" in
+    *-alpha.*|*-beta.*|*-rc.*) PRERELEASE=1; SKIP_TAP=1 ;;
+esac
 
 # Refuse a dirty tree unless explicitly opted in.
 if [ "$ALLOW_DIRTY" != 1 ] && [ "$DRY_RUN" != 1 ]; then
@@ -234,18 +243,32 @@ if [ -z "$(remote_tag_commit)" ]; then
     git push origin "refs/tags/$TAG"
 fi
 
+RELEASE_ARGS=(--repo "$REPO_SLUG" --verify-tag)
+if [ "$PRERELEASE" = 1 ]; then
+    # Without this the beta would become releases/latest, which is the feed
+    # every install reads.
+    RELEASE_ARGS+=(--prerelease)
+fi
+
 log "Creating GitHub Release $TAG on $REPO_SLUG..."
 gh release create "$TAG" \
-    --repo "$REPO_SLUG" \
-    --verify-tag \
+    "${RELEASE_ARGS[@]}" \
     --title "Gargantua $VERSION" \
     --notes-file "$NOTES_PATH" \
     "${RELEASE_ASSETS[@]}"
 
+if [ "$PRERELEASE" = 1 ]; then
+    # Beta users read the same feed as everyone else: the latest stable
+    # release's appcast.xml. Last, so the files it points at already exist.
+    STABLE_TAG="$(gh release view --repo "$REPO_SLUG" --json tagName -q .tagName)"
+    log "Adding the beta to $STABLE_TAG's appcast..."
+    gh release upload "$STABLE_TAG" "$APPCAST_PATH" --repo "$REPO_SLUG" --clobber
+fi
+
 # ----- Stage 3: Homebrew tap cask -------------------------------------------
 
 if [ "$SKIP_TAP" = 1 ]; then
-    log "Skipping Homebrew tap cask push (per --skip-tap)."
+    log "Skipping Homebrew tap cask push (--skip-tap or a pre-release)."
     log ""
     log "Publish complete (release only)."
     log "  Release: https://github.com/$REPO_SLUG/releases/tag/$TAG"

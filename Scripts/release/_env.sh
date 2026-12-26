@@ -93,6 +93,14 @@ fi
 #   - Otherwise, `git describe --tags --abbrev=0` on HEAD.
 # BUILD: short SHA, always derived from git.
 
+# Snapshots ("0.0.0-<sha>") are not pre-releases.
+is_prerelease() {
+    case "$1" in
+        *-alpha.*|*-beta.*|*-rc.*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 _resolve_version() {
     if [ -n "${VERSION:-}" ]; then
         return 0
