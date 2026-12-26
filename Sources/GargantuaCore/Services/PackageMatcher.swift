@@ -14,7 +14,8 @@ import Foundation
 ///    derived from `AppInfo.name` (lowercase, hyphenated). Tightened to
 ///    avoid matching slugs of trivial length (≤2 chars) which would
 ///    over-match, e.g. naming an app `Go` should not pull in
-///    `com.golang.tools`.
+///    `com.golang.tools`. The receipt's vendor must also be the app's vendor or
+///    the app's own name, so `Safari` doesn't pull in `com.1password.safari`.
 ///
 /// A receipt is deliberately **not** matched on a shared reverse-DNS vendor
 /// prefix (`com.microsoft.*` for `com.microsoft.Word`): that attributes every
@@ -52,6 +53,7 @@ public struct PackageMatcher: Sendable {
         let bundleID = app.bundleID.lowercased()
         let bundlePrefix = bundleID + "."
         let nameSlugs = nameSlugs(for: app)
+        let appVendor = vendor(of: bundleID)
 
         return packageIDs.filter { rawID in
             let candidate = rawID.lowercased()
@@ -60,14 +62,20 @@ public struct PackageMatcher: Sendable {
             if candidate == bundleID { return true }
             if candidate.hasPrefix(bundlePrefix) { return true }
 
-            for slug in nameSlugs where containsSlug(candidate, slug: slug) {
-                return true
+            guard let vendor = vendor(of: candidate) else { return false }
+            return nameSlugs.contains { slug in
+                containsSlug(candidate, slug: slug) && (vendor == slug || vendor == appVendor)
             }
-            return false
         }
     }
 
     // MARK: - Internal
+
+    /// The second component of a reverse-DNS ID: `docker` in `com.docker.cli`.
+    private func vendor(of id: String) -> String? {
+        let parts = id.split(separator: ".")
+        return parts.count > 1 ? String(parts[1]) : nil
+    }
 
     /// Sanitized name slugs for matching against a package ID. Filters out
     /// short, ambiguous slugs (≤2 chars) and the team identifier path so

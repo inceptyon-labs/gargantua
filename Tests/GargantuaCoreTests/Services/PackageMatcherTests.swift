@@ -73,14 +73,26 @@ struct PackageMatcherTests {
     func matchesNameSlugAsComponent() {
         let docker = app(bundleID: "io.docker.docker", name: "Docker")
         let pkgs = [
-            "com.example.docker.cli", // matches: docker is a component
-            "com.example.dockerfile.tool", // does NOT match: dockerfile != docker
+            "com.docker.cli", // matches: docker is a component
+            "com.docker-tools.dockerfile", // does NOT match: dockerfile != docker
             "com.example.notrelated",
         ]
 
         let matched = matcher.matches(packageIDs: pkgs, for: docker)
 
-        #expect(matched == ["com.example.docker.cli"])
+        #expect(matched == ["com.docker.cli"])
+    }
+
+    @Test("does not match an app name inside another vendor's package")
+    func ignoresNameSlugFromOtherVendor() {
+        let safari = app(bundleID: "com.apple.Safari", name: "Safari")
+        let chat = app(bundleID: "net.vendor.desktop", name: "Chat")
+
+        #expect(matcher.matches(packageIDs: ["com.1password.safari"], for: safari).isEmpty)
+        #expect(
+            matcher.matches(packageIDs: ["net.vendor.chat.driver", "net.other.chat"], for: chat)
+                == ["net.vendor.chat.driver"]
+        )
     }
 
     @Test("ignores trivially short app names to keep noise down")

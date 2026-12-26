@@ -195,4 +195,117 @@ struct ReceiptRemnantBuilderTests {
 
         #expect(items.isEmpty)
     }
+
+    // MARK: - Reducing a receipt to rows
+
+    /// Paths `builder.build` offers for Docker, relative to the fixture root.
+    private func offered(
+        _ fixture: Fixture,
+        listing paths: [String],
+        app: AppInfo = dockerApp,
+        claimed: [String] = []
+    ) -> [String] {
+        func absolute(_ path: String) -> String { fixture.root.appendingPathComponent(path).path }
+        var seen = Set(claimed.map(absolute))
+        return ReceiptRemnantBuilder(protectedRoots: ProtectedRootPolicy(entries: []))
+            .build(from: paths.map { Self.candidate(path: absolute($0)) }, for: app, seenPaths: &seen)
+            .map { String($0.path.dropFirst(fixture.root.path.count + 1)) }
+    }
+
+    @Test("a folder becomes one row only when the receipt lists everything in it")
+    func collapsesOwnedFolders() throws {
+        let fixture = try Fixture()
+        try fixture.makeFile("Support/Docker/a.bin")
+        try fixture.makeFile("Support/Docker/lib/b.bin")
+        try fixture.makeFile("Support/Other/c.bin")
+
+        let rows = offered(fixture, listing: [
+            "Support", "Support/Docker", "Support/Docker/a.bin", "Support/Docker/lib", "Support/Docker/lib/b.bin",
+        ])
+
+        #expect(rows == ["Support/Docker"])
+    }
+
+    @Test("a folder holding unlisted files is left alone, its listed files are offered")
+    func keepsSharedFolders() throws {
+        let fixture = try Fixture()
+        try fixture.makeFile("Support/Docker/a.bin")
+        try fixture.makeFile("Support/Docker/user-data.db")
+
+        #expect(offered(fixture, listing: ["Support/Docker", "Support/Docker/a.bin"]) == ["Support/Docker/a.bin"])
+    }
+
+    @Test("a bundle is one row even when an update added files to it")
+    func treatsBundlesAsUnits() throws {
+        let fixture = try Fixture()
+        try fixture.makeFile("Support/Engine.bundle/Contents/Info.plist")
+        try fixture.makeFile("Support/Engine.bundle/Contents/added-later")
+        try fixture.makeFile("Support/other")
+
+        let rows = offered(fixture, listing: [
+            "Support/Engine.bundle", "Support/Engine.bundle/Contents", "Support/Engine.bundle/Contents/Info.plist",
+        ])
+
+        #expect(rows == ["Support/Engine.bundle"])
+    }
+
+    @Test("the app's own bundle is not listed file by file")
+    func skipsTargetBundle() throws {
+        let fixture = try Fixture()
+        try fixture.makeFile("Applications/Docker.app/Contents/MacOS/Docker")
+        try fixture.makeFile("Support/docker.bin")
+        let app = AppInfo(
+            bundleID: "com.docker.docker",
+            name: "Docker",
+            bundlePath: fixture.root.appendingPathComponent("Applications/Docker.app").path
+        )
+
+        let rows = offered(fixture, listing: [
+            "Applications/Docker.app", "Applications/Docker.app/Contents/MacOS/Docker", "Support/docker.bin",
+        ], app: app)
+
+        #expect(rows == ["Support/docker.bin"])
+    }
+
+    @Test("a receipt that also installed another app that is still here offers nothing")
+    func dropsReceiptsSharedWithAnotherApp() throws {
+        let fixture = try Fixture()
+        try fixture.makeFile("Applications/Sibling.app/Contents/Info.plist")
+        try fixture.makeFile("Support/shared.bin")
+
+        let rows = offered(fixture, listing: [
+            "Applications/Sibling.app/Contents/Info.plist", "Support/shared.bin",
+        ])
+
+        #expect(rows.isEmpty)
+    }
+
+    @Test("a path a rule already classified is not offered again through a parent or child")
+    func respectsRuleClaims() throws {
+        let fixture = try Fixture()
+        try fixture.makeFile("Support/Docker/keys/secret.pem")
+        try fixture.makeFile("Support/Docker/a.bin")
+        try fixture.makeFile("Support/other")
+
+        let rows = offered(fixture, listing: [
+            "Support/Docker", "Support/Docker/a.bin", "Support/Docker/keys", "Support/Docker/keys/secret.pem",
+        ], claimed: ["Support/Docker/keys"])
+
+        #expect(rows == ["Support/Docker/a.bin"])
+    }
+
+    @Test("an item in a folder this user can't change is protected")
+    func protectsWhatCannotBeRemoved() throws {
+        let fixture = try Fixture()
+        let file = try fixture.makeFile("Locked/tool.bin")
+        let folder = file.deletingLastPathComponent().path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+
+        var seen: Set<String> = []
+        let items = ReceiptRemnantBuilder(protectedRoots: ProtectedRootPolicy(entries: []))
+            .build(from: [Self.candidate(path: file.path)], for: Self.dockerApp, seenPaths: &seen)
+
+        #expect(items.map(\.safety) == [.protected_])
+    }
 }

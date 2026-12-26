@@ -155,10 +155,9 @@ A receipt tells us *some package* claimed to install a file. It does not tell us
 
 1. **Exact bundle ID**: the receipt's package id equals the app's `bundleID`.
 2. **Bundle prefix**: the receipt id is `<bundleID>.<suffix>` (e.g., `com.docker.docker.helper`).
-3. **Reverse-DNS prefix**: the receipt id shares the bundle's first two components (e.g., any `com.docker.*`). Only applied when the prefix is at least two components long, so single-segment ids like `com` never widen.
-4. **App-name slug**: the receipt id contains a sanitized app-name slug (lowercase, alphanumerics only, ≥3 chars), bounded by `.`, `-`, `_`, or string ends. The component-delimiter check stops `Bar` from matching `barista`, and the length floor stops `Go` from matching `golang`.
+3. **App-name slug**: the receipt id contains a sanitized app-name slug (lowercase, alphanumerics only, ≥3 chars), bounded by `.`, `-`, `_`, or string ends. The component-delimiter check stops `Bar` from matching `barista`, and the length floor stops `Go` from matching `golang`. The receipt's vendor (its second component) must also be the app's vendor or the app's own name, so `Safari` doesn't match `com.1password.safari`.
 
-Slug matching deliberately overshoots a bit: same-vendor sibling apps (Photoshop ↔ Illustrator) will pull each other's receipts in. That's fine because the Trust Layer below catches any false-positive surface area before it becomes destructive.
+A shared vendor prefix alone never matches: removing Word must not surface Excel's receipts. Editor extensions are never matched against receipts.
 
 #### System-prefix block list
 
@@ -173,12 +172,19 @@ These are filtered inside `PackageMatcher.matches(...)`; extending the list mean
 
 #### Trust Layer classification
 
-`ReceiptRemnantBuilder` runs each candidate through these gates in order:
+A receipt lists every file and folder its installer touched, including the app bundle's contents and shared parents like `/Library/Application Support`. `ReceiptRowSelector` first reduces that to rows worth showing:
+
+- The app's own bundle, and anything a YAML rule already covers, is left out. So is any folder that contains a path a rule covers.
+- A receipt that also installed a different app that is still on disk offers nothing: its support files may be that app's.
+- A bundle (`.framework`, `.kext`, `.plugin`, …) is one row. A plain folder is one row only if the receipt lists everything inside it and macOS doesn't create that folder itself. Otherwise the listed files get their own rows.
+
+`ReceiptRemnantBuilder` then runs each row through these gates in order:
 
 1. **Path existence**: non-existent paths are dropped silently. Stale receipts (e.g., upgraded packages that moved files) leave entries pointing at paths that no longer exist; we never propose removing what isn't there.
 2. **Protected-root policy**: paths matching `protected_roots.yaml` are dropped. A BOM that lists a protected root is a receipt-internal misclassification, not permission to operate on the directory.
 3. **Shared-system path upgrade**: paths under `/Library/LaunchDaemons/`, `/Library/Frameworks/`, `/Library/PrivilegedHelperTools/`, `/Library/Extensions/`, or `/System/` upgrade from `.review` to `.protected_`, regardless of which receipt claims them. Cross-app shared infrastructure is not actionable from a single app's uninstall flow.
-4. **Default to `.review`, never `.safe`**: receipt-derived rows are always at minimum `.review` confirmation; the Trust Layer keeps the user in the loop. There is no way for a BOM-only path to reach `.safe`.
+4. **Needs an administrator**: an item in a folder the user can't write to, outside the privileged helper's allow-list, is `.protected_` too.
+5. **Default to `.review`, never `.safe`**: receipt-derived rows are always at minimum `.review` confirmation; the Trust Layer keeps the user in the loop. There is no way for a BOM-only path to reach `.safe`.
 
 #### Dedup against YAML rules
 
@@ -192,7 +198,7 @@ Every receipt-derived `RemnantItem` carries:
 - `tags` includes `pkgutil-bom`: UI/MCP can filter for receipt rows.
 - `explanation` like `"Owned by package com.docker.docker (v4.30.0) installed 2025-12-04. Receipt evidence: review before removal."`: surfaces the receipt's package id, version, and install date so the user (and any downstream MCP consumer) can see exactly which installer placed the file.
 
-When a sibling-app receipt over-matches (Adobe Photoshop's uninstall pulls in `com.adobe.illustrator` paths via the rev-DNS prefix), the `ruleID` and `explanation` still point at the *real* owning package, making the cross-app source visible instead of hiding it under the target app's bundle id.
+When a receipt matches by app name rather than bundle ID, the `ruleID` and `explanation` still name the package that installed the file, not the app being removed.
 
 #### Adding new receipt-aware behavior
 
@@ -201,7 +207,7 @@ Most contributors won't need to touch the receipt pipeline directly; it's a para
 - New system-package prefix to block: extend `PackageMatcher.blockedSystemPrefixes` with a one-line comment explaining the family.
 - New shared-system path that should upgrade to `.protected_`: extend `ReceiptRemnantBuilder.protectedSharedPathPrefixes`.
 - New evidence to surface in audit / explain: keep encoding it in `RemnantItem.explanation` and `tags` rather than expanding `ScanResult`: the JSON schema for MCP and audit consumers is intentionally stable.
-- Cross-app cases: see `Tests/GargantuaCoreTests/Services/CrossAppSharedReceiptTests.swift` for the canonical Adobe Creative Cloud and Microsoft Office shapes: sibling-vendor reverse-DNS over-match, shared system daemons, shared user-library caches, and YAML-vs-receipt precedence.
+- Cross-app cases: see `Tests/GargantuaCoreTests/Services/CrossAppSharedReceiptTests.swift` for the canonical Adobe Creative Cloud and Microsoft Office shapes: sibling-vendor receipts that must not match, shared system daemons, shared user-library caches, and YAML-vs-receipt precedence.
 
 ### Command-action rules
 

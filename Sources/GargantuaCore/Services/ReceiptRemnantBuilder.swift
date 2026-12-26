@@ -17,8 +17,14 @@ import Foundation
 ///    `/Library/LaunchDaemons/`, `/Library/Frameworks/`,
 ///    `/Library/PrivilegedHelperTools/`) — owned by *some* package per the
 ///    BOM, but not safely actioned without an explicit user override.
-/// 4. Defaulting everything else to `.review` — BOM-derived candidates are
+/// 4. Marking what the user can't delete themselves `.protected_` as well: most
+///    installer files sit in root-owned folders outside the privileged helper's
+///    allow-list.
+/// 5. Defaulting everything else to `.review` — BOM-derived candidates are
 ///    never `.safe`. The user must look before they leap.
+///
+/// `ReceiptRowSelector` first cuts the receipt down to one row per bundle,
+/// fully-owned folder or loose file.
 ///
 /// The resulting `RemnantItem`s carry a `pkgutil-bom` tag and an explanation
 /// like "Owned by package com.docker.docker (v4.30.0) installed
@@ -61,14 +67,9 @@ public struct ReceiptRemnantBuilder: Sendable {
     ) -> [RemnantItem] {
         var items: [RemnantItem] = []
         var counter = 0
-        var seenForReceipts: Set<String> = []
+        let selector = ReceiptRowSelector(fileManager: fileManager, isProtectedRoot: isProtectedRoot)
 
-        for candidate in candidates {
-            guard !seenPaths.contains(candidate.path) else { continue }
-            guard seenForReceipts.insert(candidate.path).inserted else { continue }
-            guard fileManager.fileExists(atPath: candidate.path) else { continue }
-            if isProtectedRoot(candidate.path) { continue }
-
+        for candidate in selector.rows(from: candidates, for: app, claimed: seenPaths) {
             guard let metadata = metadata(at: candidate.path), metadata.size > 0 else {
                 continue
             }
@@ -114,7 +115,12 @@ public struct ReceiptRemnantBuilder: Sendable {
         if Self.protectedSharedPathPrefixes.contains(where: path.hasPrefix) {
             return .protected_
         }
-        return .review
+        return isDeletableByUser(path) ? .review : .protected_
+    }
+
+    private func isDeletableByUser(_ path: String) -> Bool {
+        fileManager.isWritableFile(atPath: (path as NSString).deletingLastPathComponent)
+            || PrivilegedRemovabilityPolicy.shared.allows(path: path, isDirectory: false)
     }
 
     private func confidence(for safety: SafetyLevel) -> Int {
@@ -137,8 +143,10 @@ public struct ReceiptRemnantBuilder: Sendable {
         let provenance = "Owned by package \(candidate.pkgID)\(version)\(installed)."
 
         switch safety {
-        case .protected_:
+        case .protected_ where Self.protectedSharedPathPrefixes.contains(where: candidate.path.hasPrefix):
             return "\(provenance) Shared system path — review carefully before removal."
+        case .protected_:
+            return "\(provenance) In a system-owned folder — removing it needs an administrator."
         case .review:
             return "\(provenance) Receipt evidence — review before removal."
         case .safe:

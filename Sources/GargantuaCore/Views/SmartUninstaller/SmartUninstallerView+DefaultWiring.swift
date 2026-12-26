@@ -11,18 +11,18 @@ extension SmartUninstallerView {
     public static func makeDefaultViewModel() -> SmartUninstallerViewModel {
         let stream = PathStreamViewModel()
         let scanner = DefaultAppScanner(observer: stream)
-        let planner: any UninstallPlanning
+        let remnantScanner: RemnantScanner
         do {
-            planner = try RemnantScanner.loadDefaults(observer: stream)
+            remnantScanner = try RemnantScanner.loadDefaults(observer: stream)
         } catch {
             // Falling back to an empty rule set means the picker still works
             // but plans will only contain the app bundle. Better than a hard
             // crash when the bundled resource is missing in a dev build.
-            planner = RemnantScanner(rules: [], observer: stream)
+            remnantScanner = RemnantScanner(rules: [], observer: stream)
         }
         return SmartUninstallerViewModel(
             appScanner: scanner,
-            planner: planner,
+            planner: remnantScanner.withReceiptEvidence(expander: PackageReceiptExpander()),
             executor: UninstallExecutor(
                 privilegedHelper: XPCPrivilegedUninstallHelper(),
                 observer: stream

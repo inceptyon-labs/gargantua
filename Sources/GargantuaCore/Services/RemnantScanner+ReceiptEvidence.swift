@@ -36,7 +36,9 @@ extension RemnantScanner {
         seenPaths: inout Set<String>,
         for app: AppInfo
     ) {
-        guard let receiptExpander, let receiptBuilder else { return }
+        // An editor extension isn't installed by a package, but its name can match
+        // one: VS Code's "Docker" extension would claim Docker Desktop's files.
+        guard let receiptExpander, let receiptBuilder, !app.isEditorExtension else { return }
 
         let candidates = receiptExpander.expand(for: app)
         let receiptItems = receiptBuilder.build(
