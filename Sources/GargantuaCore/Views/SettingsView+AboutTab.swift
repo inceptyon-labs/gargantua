@@ -134,10 +134,18 @@ extension SettingsView {
                     monoValue: true
                 )
             }
+
+            Link(destination: Self.privacyPolicyURL) {
+                Label("Privacy policy", systemImage: "hand.raised")
+                    .font(GargantuaFonts.caption)
+                    .foregroundStyle(GargantuaColors.accent)
+            }
         }
     }
 
     // MARK: - Helpers
+
+    private static let privacyPolicyURL = URL(string: "https://github.com/inceptyon-labs/gargantua/blob/main/PRIVACY.md")!
 
     private var appVersionString: String {
         let bundle = Bundle.main
