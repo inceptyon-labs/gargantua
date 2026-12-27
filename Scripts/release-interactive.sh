@@ -10,10 +10,13 @@
 #      fresh empty [Unreleased] block.
 #   6. Commit the CHANGELOG bump.
 #   7. Create the annotated git tag vX.Y.Z.
-#   8. Prompt to push main, then start CI on the release commit.
-#   9. Build, sign and notarize while CI runs (Scripts/publish.sh --skip-release).
-#  10. Wait for CI. If it fails, offer to retry, publish anyway, or stop.
-#  11. Run Scripts/publish.sh — uploads that build to GitHub Releases, pushes
+#   8. Prompt to push main, then start GitHub CI on the release commit.
+#   9. Run CI's lint and test steps here (Scripts/release/checks.sh). A failure
+#      stops the release.
+#  10. Build, sign and notarize (Scripts/publish.sh --skip-release).
+#  11. Look at GitHub CI. Ask before publishing if one of its jobs failed; a run
+#      that is unfinished or got no Mac runner doesn't hold the release up.
+#  12. Run Scripts/publish.sh — uploads that build to GitHub Releases, pushes
 #      the tag and Casks/gargantua.rb to inceptyon-labs/homebrew-tap.
 #
 # If HEAD is already on a version tag that isn't published, it offers to pick
@@ -69,6 +72,8 @@ command -v git >/dev/null 2>&1     || die "git not found"
 command -v gh >/dev/null 2>&1      || die "gh CLI not installed. brew install gh && gh auth login. See docs/RELEASING.md."
 command -v swift >/dev/null 2>&1   || die "swift not found; install Xcode Command Line Tools"
 command -v shasum >/dev/null 2>&1  || die "shasum not found (macOS system tool)"
+command -v swiftlint >/dev/null 2>&1   || die "swiftlint not found. brew install swiftlint"
+command -v swiftformat >/dev/null 2>&1 || die "swiftformat not found. brew install swiftformat"
 
 if ! gh auth status >/dev/null 2>&1; then
     die "gh CLI not authenticated. Run: gh auth login"
@@ -126,8 +131,8 @@ fi
 
 if [ "$RESUME" = false ]; then
 
-# CI runs on the pushed branch, so a push that would be rejected has to be
-# caught before the tag exists.
+# The release commit gets pushed before the build, so a push that would be
+# rejected has to be caught before the tag exists.
 if git fetch -q origin "$CURRENT_BRANCH" 2>/dev/null; then
     BEHIND="$(git rev-list --count HEAD..FETCH_HEAD)"
     [ "$BEHIND" = 0 ] || die "origin/$CURRENT_BRANCH has $BEHIND commit(s) you don't have. Pull first, then re-run."
@@ -302,78 +307,85 @@ git tag -a "$TAG_NAME" -m "Release ${NEW_VERSION}"
 
 fi # RESUME = false
 
-# ----- CI on the release commit ---------------------------------------------
+# ----- GitHub CI on the release commit --------------------------------------
 #
-# Pushing to main also starts a CI run, but that one skips the Mac jobs (see
-# ci.yml) and passes without building anything. Only a run started by hand
-# counts, and only on the exact commit being released.
+# A second opinion from a clean machine. The checks below decide the release,
+# because GitHub often has no Mac runner free and cancels the job.
+#
+# Pushing to main also starts a CI run, but that one skips lint and tests (see
+# ci.yml), so only a run started by hand on the release commit counts.
 
 CI_WORKFLOW="ci.yml"
 RELEASE_SHA="$(git rev-parse HEAD)"
-CI_RUN=""
 
-# Prints the id of a run that passed or is still going, if there is one.
-find_ci_run() {
+# Prints "id status conclusion" for a run that passed, or else the newest one.
+ci_run() {
     gh run list --repo "$REPO_SLUG" --workflow "$CI_WORKFLOW" \
         --event workflow_dispatch --commit "$RELEASE_SHA" \
         --json databaseId,status,conclusion \
-        --jq '(map(select(.conclusion == "success")) + map(select(.status != "completed")))[0].databaseId // empty'
+        --jq '(map(select(.conclusion == "success")) + .)[0] // empty | "\(.databaseId) \(.status) \(.conclusion)"'
 }
 
-ci_url() { printf 'https://github.com/%s/actions/runs/%s' "$REPO_SLUG" "$CI_RUN"; }
+# Prints the jobs in run $1 that ran and failed. A job that never got a runner
+# is "cancelled" instead.
+ci_failed_jobs() {
+    gh run view "$1" --repo "$REPO_SLUG" --json jobs \
+        --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] | join(", ")'
+}
 
-# Sets CI_RUN, starting a run only if there isn't one to use already.
+# Starts a run unless there is one worth keeping: passed, still going, or with
+# a real failure to look at.
 start_ci() {
-    CI_RUN="$(find_ci_run)" || CI_RUN=""
-    if [ -n "$CI_RUN" ]; then
-        log "using the CI run already on ${RELEASE_SHA:0:7}: $(ci_url)"
+    local run
+    run="$(ci_run)" || run=""
+    case "$run" in
+        "") ;;
+        *" completed success") return 0 ;;
+        *" completed "*) [ -z "$(ci_failed_jobs "${run%% *}")" ] || return 0 ;;
+        *) return 0 ;;
+    esac
+    gh workflow run "$CI_WORKFLOW" --repo "$REPO_SLUG" --ref "$CURRENT_BRANCH" >/dev/null
+}
+
+# Reports GitHub's result. Returns 1 only if a job ran and failed.
+review_ci() {
+    local run id url failed
+    run="$(ci_run)" || run=""
+    if [ -z "$run" ]; then
+        warn "no GitHub CI result for ${RELEASE_SHA:0:7}; going by the checks on this Mac"
         return 0
     fi
-    gh workflow run "$CI_WORKFLOW" --repo "$REPO_SLUG" --ref "$CURRENT_BRANCH" >/dev/null || return 1
-    # GitHub takes a few seconds to list a new run. It never shows up if
-    # origin's branch has moved past the release commit.
-    local _
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-        sleep 5
-        CI_RUN="$(find_ci_run)" || CI_RUN=""
-        if [ -n "$CI_RUN" ]; then
-            log "started CI on ${RELEASE_SHA:0:7}: $(ci_url)"
-            return 0
-        fi
-    done
-    return 1
-}
-
-# Returns 0 once CI has passed and 1 once it has failed. `gh run watch` also
-# exits non-zero when the network drops, so only the run's own status decides.
-wait_for_ci() {
-    [ -n "$CI_RUN" ] || return 1
-    local state
-    while true; do
-        state="$(gh run view "$CI_RUN" --repo "$REPO_SLUG" --json status,conclusion \
-            --jq '.status + " " + .conclusion')" || state=""
-        case "$state" in
-            "completed success") return 0 ;;
-            completed*)          return 1 ;;
-        esac
-        gh run watch "$CI_RUN" --repo "$REPO_SLUG" --compact --interval 30 || true
-        sleep 5
-    done
+    id="${run%% *}"
+    url="https://github.com/$REPO_SLUG/actions/runs/$id"
+    failed="$(ci_failed_jobs "$id")" || failed=""
+    if [ -n "$failed" ]; then
+        err "GitHub CI failed on ${RELEASE_SHA:0:7}: $failed"
+        err "  $url"
+        err "  To run it again: gh run rerun $id --failed"
+        return 1
+    fi
+    case "$run" in
+        *" completed success") ok "GitHub CI passed too: $url" ;;
+        *" completed "*)       warn "GitHub CI didn't finish, most likely for lack of a Mac runner: $url" ;;
+        *)                     log "GitHub CI hasn't finished yet: $url" ;;
+    esac
 }
 
 printf '\n'
-USE_CI=true
 PUSHED=false
-if ask_yn "Push '${CURRENT_BRANCH}' to origin and run CI on it?" default-y; then
+if ask_yn "Push '${CURRENT_BRANCH}' to origin and start GitHub CI on it?" default-y; then
     git push origin "$CURRENT_BRANCH" \
         || die "push failed. ${TAG_NAME} is only on this Mac. Fix the cause and re-run this script to continue."
     PUSHED=true
-    start_ci || warn "could not start CI on ${RELEASE_SHA:0:7}; you can retry after the build"
-else
-    ask_yn "Publish without CI?" default-n \
-        || die "stopped. ${TAG_NAME} is only on this Mac; re-run this script to continue."
-    USE_CI=false
+    start_ci || warn "could not start GitHub CI; going by the checks on this Mac"
 fi
+
+# ----- Checks on this Mac ---------------------------------------------------
+
+printf '\n'
+log "don't commit or switch branches until it's published; publish.sh needs HEAD on ${TAG_NAME}"
+"$REPO_ROOT/Scripts/release/checks.sh" "$TAG_NAME" \
+    || die "the checks failed, so nothing was published. Re-run this script to try again. If the code needs a fix, delete the tag first: git tag -d ${TAG_NAME}"
 
 # ----- Build ----------------------------------------------------------------
 
@@ -388,35 +400,15 @@ publish_failed() {
 
 printf '\n'
 log "building, signing and notarizing ${NEW_VERSION}..."
-log "don't commit or switch branches until it's published; publish.sh needs HEAD on ${TAG_NAME}"
 printf '\n'
 "$REPO_ROOT/Scripts/publish.sh" --skip-release || publish_failed
 
-# ----- Wait for CI ----------------------------------------------------------
+# ----- Second opinion -------------------------------------------------------
 
-if [ "$USE_CI" = true ]; then
-    printf '\n'
-    [ -z "$CI_RUN" ] || log "waiting for CI: $(ci_url)"
-    until wait_for_ci; do
-        printf '\n'
-        if [ -n "$CI_RUN" ]; then
-            err "CI did not pass on ${RELEASE_SHA:0:7}: $(ci_url)"
-        else
-            err "CI has not run on ${RELEASE_SHA:0:7}"
-        fi
-        printf '  %s1)%s Run CI again\n'                          "$CYAN" "$NC"
-        printf '  %s2)%s Publish anyway\n'                        "$CYAN" "$NC"
-        printf '  %s3)%s Stop (keeps the build and the tag)\n'    "$CYAN" "$NC"
-        printf 'Choice [1-3]: '
-        IFS= read -r ci_choice
-        case "$ci_choice" in
-            1) start_ci || warn "could not start CI" ;;
-            2) warn "publishing without a passing CI run"; USE_CI=false; break ;;
-            3) die "stopped before publishing. Re-run this script to continue with the same build. If the code needs a fix, delete the tag first: git tag -d ${TAG_NAME}" ;;
-            *) warn "enter 1, 2, or 3" ;;
-        esac
-    done
-    [ "$USE_CI" = false ] || ok "CI passed on ${RELEASE_SHA:0:7}"
+printf '\n'
+if ! review_ci; then
+    ask_yn "Publish anyway?" default-n \
+        || die "stopped before publishing. Re-run this script to continue with the same build. If the code needs a fix, delete the tag first: git tag -d ${TAG_NAME}"
 fi
 
 # ----- Publish --------------------------------------------------------------
@@ -424,7 +416,7 @@ fi
 printf '\n'
 log "uploading ${NEW_VERSION}..."
 printf '\n'
-# The build came from a clean checkout of the tag, so files edited while CI ran
+# The build came from a clean checkout of the tag, so files edited since then
 # don't matter.
 "$REPO_ROOT/Scripts/publish.sh" --allow-dirty || publish_failed
 

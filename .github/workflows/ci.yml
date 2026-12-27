@@ -7,9 +7,10 @@ on:
       - main
   workflow_dispatch:
 
-# The macOS jobs run on pull requests and by hand, not on pushes to main:
-# GitHub often has no Mac runner free and marks the run failed after 15
-# minutes. Scripts/release-interactive.sh runs them before a release.
+# Lint and tests run on pull requests and by hand, not on pushes to main:
+# GitHub often has no Mac runner free for the tests and marks the run failed
+# after 15 minutes. Releases don't wait for it: Scripts/release/checks.sh runs
+# the same lint and test steps on the release Mac. Keep the two in step.
 
 permissions:
   contents: read
@@ -33,7 +34,16 @@ jobs:
   lint:
     name: SwiftLint & SwiftFormat
     if: github.event_name != 'push'
-    runs-on: macos-26
+    # Linux because Mac runners are scarce. SwiftLint's static Linux build has no
+    # SourceKit, so it skips statement_position and
+    # vertical_whitespace_closing_braces. Both only warn, and the pre-push hook
+    # and Scripts/release/checks.sh still run them.
+    runs-on: ubuntu-latest
+    env:
+      SWIFTLINT_VERSION: 0.65.1
+      SWIFTLINT_SHA256: caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d
+      SWIFTFORMAT_VERSION: 0.64.8
+      SWIFTFORMAT_SHA256: 948ceac1e546861725c884027d67af936ceeea0e28ef52d269893e625559ce32
 
     steps:
       - name: Checkout
@@ -42,7 +52,20 @@ jobs:
           persist-credentials: false
 
       - name: Install SwiftLint and SwiftFormat
-        run: brew install swiftlint swiftformat
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o swiftlint.zip "https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION/swiftlint_linux_amd64.zip"
+          curl -fsSL --retry 3 -o swiftformat.zip "https://github.com/nicklockwood/SwiftFormat/releases/download/$SWIFTFORMAT_VERSION/swiftformat_linux.zip"
+          echo "$SWIFTLINT_SHA256  swiftlint.zip" | sha256sum --check
+          echo "$SWIFTFORMAT_SHA256  swiftformat.zip" | sha256sum --check
+          unzip -q swiftlint.zip swiftlint-static
+          unzip -q swiftformat.zip swiftformat_linux
+          install swiftlint-static "$bin/swiftlint"
+          install swiftformat_linux "$bin/swiftformat"
+          echo "$bin" >> "$GITHUB_PATH"
 
       - name: Run SwiftLint
         run: swiftlint lint --reporter github-actions-logging
