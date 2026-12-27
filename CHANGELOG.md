@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.7] - 2026-12-26
+
+**If you bought a license, update before January 11, 2027.** On that day our license provider, Polar, is due to retire the API version that Gargantua 0.4.9 through 0.5.6 use. After that, those versions will remove a valid license from your Mac and refuse the key when you enter it again. If that has already happened, install this update and paste your key again.
+
+### Fixed
+
+- **Licenses survive Polar's API changes.** Gargantua no longer depends on a single Polar API version, and it removes a license only when Polar says the key or this Mac's activation is gone, not when the license server gives any other "not found" answer.
+- **Correct price on the Buy buttons.** They now show $19, which is what checkout charges, instead of $29.
+
 ## [0.5.6] - 2026-12-26
 
 ### Added
