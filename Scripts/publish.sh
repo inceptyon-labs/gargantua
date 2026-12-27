@@ -208,7 +208,8 @@ cleanup() {
         rm -rf "$BUILD_PARENT"
         git -C "$REPO_ROOT" worktree prune 2>/dev/null || true
     fi
-    [ -n "$TAP_DIR" ] && rm -rf "$TAP_DIR"
+    # An `if`, not `&&`: the trap's last status becomes the script's exit code.
+    if [ -n "$TAP_DIR" ]; then rm -rf "$TAP_DIR"; fi
 }
 trap cleanup EXIT
 
@@ -307,16 +308,42 @@ for asset in "${RELEASE_ASSETS[@]}"; do
     retry gh release upload "$TAG" "$asset" --repo "$REPO_SLUG" --clobber \
         || die "could not upload $(basename "$asset"). Nothing was published. Re-run Scripts/publish.sh to try again with the same build."
 done
+
+# Beta users read the same feed as everyone else: the latest stable release's
+# appcast.xml. `gh release upload --clobber` deletes the old file before it
+# sends the new one, so a stalled upload would leave every install without a
+# feed. Upload under another name while the beta is still a draft, and swap the
+# two once the beta's files are public.
+NEXT_APPCAST_NAME="appcast-next.xml"
+swap_feed() {
+    local assets old new
+    assets="$(gh release view "$STABLE_TAG" --repo "$REPO_SLUG" --json assets \
+        -q '.assets[] | .name + " " + .apiUrl')" || return 1
+    old="$(awk '$1 == "appcast.xml" { print $2 }' <<< "$assets")"
+    new="$(awk -v name="$NEXT_APPCAST_NAME" '$1 == name { print $2 }' <<< "$assets")"
+    # Already renamed by an attempt whose reply got lost.
+    [ -n "$new" ] || return 0
+    if [ -n "$old" ]; then
+        gh api -X DELETE "$old" || return 1
+    fi
+    gh api -X PATCH "$new" -f name=appcast.xml --silent
+}
+if [ "$PRERELEASE" = 1 ]; then
+    STABLE_TAG="$(gh release view --repo "$REPO_SLUG" --json tagName -q .tagName)"
+    log "Uploading the beta's appcast to $STABLE_TAG as $NEXT_APPCAST_NAME..."
+    cp "$APPCAST_PATH" "$REPO_ROOT/dist/$NEXT_APPCAST_NAME"
+    retry gh release upload "$STABLE_TAG" "$REPO_ROOT/dist/$NEXT_APPCAST_NAME" --repo "$REPO_SLUG" --clobber \
+        || die "could not upload the beta's appcast. Nothing was published. Re-run Scripts/publish.sh to try again with the same build."
+fi
+
 log "Publishing release $TAG..."
 retry gh release edit "$TAG" "${RELEASE_ARGS[@]}" --draft=false \
     || die "every file is uploaded, but the release is still a draft. Re-run Scripts/publish.sh to publish it."
 
 if [ "$PRERELEASE" = 1 ]; then
-    # Beta users read the same feed as everyone else: the latest stable
-    # release's appcast.xml. Last, so the files it points at already exist.
-    STABLE_TAG="$(gh release view --repo "$REPO_SLUG" --json tagName -q .tagName)"
     log "Adding the beta to $STABLE_TAG's appcast..."
-    retry gh release upload "$STABLE_TAG" "$APPCAST_PATH" --repo "$REPO_SLUG" --clobber
+    retry swap_feed \
+        || die "$TAG is published, but $STABLE_TAG may have no appcast.xml, which stops updates for everyone. Run now: gh release upload $STABLE_TAG dist/sparkle-updates/appcast.xml --repo $REPO_SLUG --clobber"
 fi
 
 # ----- Stage 3: Homebrew tap cask -------------------------------------------

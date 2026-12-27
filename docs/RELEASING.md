@@ -183,7 +183,7 @@ To ship a beta, tag `vX.Y.Z-beta.N` (or pick Beta in `Scripts/release-interactiv
 
 - passes `--channel beta` to `generate_appcast`, which does not work out the channel from the version string;
 - creates the GitHub Release as a pre-release, so `releases/latest`, and with it the feed URL, stays on the stable version;
-- replaces `appcast.xml` on the latest stable release with one that has both the stable and the beta entry, because that is the feed beta users read too;
+- replaces `appcast.xml` on the latest stable release with one that has both the stable and the beta entry, because that is the feed beta users read too. The new file is uploaded as `appcast-next.xml` before the beta goes public, then swapped in, so a failed upload can't leave the stable release without a feed;
 - leaves the Homebrew cask alone.
 
 The next stable release publishes a feed without the beta. Beta opt-in is a toggle in Settings → About.
