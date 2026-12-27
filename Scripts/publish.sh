@@ -34,7 +34,8 @@ Options:
                    Useful when the tap repo is offline or you're testing.
   --skip-release   Skip the GitHub Release upload and the tap push. Stops
                    after release.sh produces dist/Gargantua-<version>.dmg
-                   and dist/sparkle-updates/appcast.xml.
+                   and dist/sparkle-updates/appcast.xml. Running publish.sh
+                   again without this flag uploads that same build.
   --dry-run        Pass through to release.sh (no signing, no notarytool,
                    no filesystem writes). Implies --skip-release and --skip-tap.
   --allow-dirty    Allow a dirty git tree. Default: refuse.
@@ -152,8 +153,13 @@ fi
 release_is_draft() {
     gh release view "$TAG" --repo "$REPO_SLUG" --json isDraft -q .isDraft 2>/dev/null || true
 }
+if [ "$DRY_RUN" != 1 ]; then
+    TAG_COMMIT="$(git rev-parse "$TAG^{commit}")"
+    # --skip-release works without gh; only a beta's build stamp needs the slug then.
+    REPO_SLUG="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)" \
+        || [ "$SKIP_RELEASE" = 1 ] || die "could not read the repository from GitHub with gh"
+fi
 if [ "$SKIP_RELEASE" != 1 ] && [ "$DRY_RUN" != 1 ]; then
-    REPO_SLUG="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
     if [ "$(release_is_draft)" = false ]; then
         die "GitHub release $TAG already exists on $REPO_SLUG. Bump the tag (e.g. $(echo "$VERSION" | awk -F. '{print "v"$1"."$2"."$3+1}')) and re-cut."
     fi
@@ -170,7 +176,6 @@ remote_tag_commit() {
             '$2 == plain { p = $1 } $2 == peeled { c = $1 } END { print (c != "" ? c : p) }'
 }
 if [ "$SKIP_RELEASE" != 1 ] && [ "$DRY_RUN" != 1 ]; then
-    TAG_COMMIT="$(git rev-parse "$TAG^{commit}")"
     REMOTE_TAG_COMMIT="$(remote_tag_commit)" || die "could not reach origin to check tag $TAG"
     if [ -n "$REMOTE_TAG_COMMIT" ] && [ "$REMOTE_TAG_COMMIT" != "$TAG_COMMIT" ]; then
         die "origin's $TAG points at ${REMOTE_TAG_COMMIT:0:7} but the local $TAG is ${TAG_COMMIT:0:7}. Re-point one of them before publishing."
@@ -228,7 +233,7 @@ if [ "$DRY_RUN" = 1 ]; then
     BUILD_ROOT="$REPO_ROOT"
     log "Running Scripts/release.sh ${RELEASE_FLAGS[*]} (in-place, dry-run)..."
     "$REPO_ROOT/Scripts/release.sh" "${RELEASE_FLAGS[@]}"
-elif [ "$SKIP_RELEASE" != 1 ] && [ -f "$STAMP_PATH" ] && [ "$(cat "$STAMP_PATH")" = "$(build_stamp)" ]; then
+elif [ -f "$STAMP_PATH" ] && [ "$(cat "$STAMP_PATH")" = "$(build_stamp)" ]; then
     log "Reusing the finished build of $TAG in dist/ (delete dist/ to force a new one)."
 else
     BUILD_PARENT="$(mktemp -d -t gargantua-build-XXXXXX)"
@@ -249,12 +254,13 @@ else
     cp -R "$BUILD_ROOT/dist/." "$REPO_ROOT/dist/"
 fi
 
-if [ "$SKIP_RELEASE" = 1 ]; then
+stop_after_build() {
     log "Stopped after build (per --skip-release / --dry-run)."
     log "  DMG:     $DMG_PATH"
     log "  Appcast: $APPCAST_PATH"
     exit 0
-fi
+}
+if [ "$DRY_RUN" = 1 ]; then stop_after_build; fi
 
 [ -f "$DMG_PATH" ]     || die "expected DMG not found: $DMG_PATH"
 [ -f "$APPCAST_PATH" ] || die "expected appcast not found: $APPCAST_PATH"
@@ -268,6 +274,8 @@ if [ ! -f "$NOTES_PATH" ]; then
 fi
 
 build_stamp > "$STAMP_PATH" || rm -f "$STAMP_PATH"
+
+if [ "$SKIP_RELEASE" = 1 ]; then stop_after_build; fi
 
 # ----- Stage 2: GitHub Release ----------------------------------------------
 
@@ -401,5 +409,6 @@ log "  Release: https://github.com/$REPO_SLUG/releases/tag/$TAG"
 log "  Tap:     https://github.com/$TAP_REPO/blob/HEAD/Casks/gargantua.rb"
 log ""
 log "Next:"
-log "  - git push origin main (the tag is already on GitHub)"
+git merge-base --is-ancestor "$TAG_COMMIT" origin/main 2>/dev/null \
+    || log "  - git push origin main (the tag is already on GitHub)"
 log "  - On a clean machine: brew update && brew upgrade --cask gargantua"

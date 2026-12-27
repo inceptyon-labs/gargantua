@@ -10,9 +10,14 @@
 #      fresh empty [Unreleased] block.
 #   6. Commit the CHANGELOG bump.
 #   7. Create the annotated git tag vX.Y.Z.
-#   8. Run Scripts/publish.sh — builds, signs, notarizes, uploads to GitHub
-#      Releases, pushes Casks/gargantua.rb to inceptyon-labs/homebrew-tap.
-#   9. After publish succeeds, prompt to push main + the tag.
+#   8. Prompt to push main, then start CI on the release commit.
+#   9. Build, sign and notarize while CI runs (Scripts/publish.sh --skip-release).
+#  10. Wait for CI. If it fails, offer to retry, publish anyway, or stop.
+#  11. Run Scripts/publish.sh — uploads that build to GitHub Releases, pushes
+#      the tag and Casks/gargantua.rb to inceptyon-labs/homebrew-tap.
+#
+# If HEAD is already on a version tag that isn't published, it offers to pick
+# that release up at step 8.
 #
 # Use Scripts/publish.sh directly when you already created the tag and just
 # want the non-interactive build+upload (e.g. recovering from a partial run).
@@ -100,6 +105,34 @@ BETA_VERSION="${PATCH_VERSION}-beta.1"
 
 REPO_SLUG="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || echo "<unknown repo>")"
 
+# ----- Continue an unfinished release ---------------------------------------
+#
+# A run that stopped after tagging leaves HEAD on a tag with no published
+# release. A draft counts as unfinished: a failed upload leaves one behind.
+
+RESUME=false
+if HEAD_TAG="$(git describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null)"; then
+    HEAD_IS_DRAFT="$(gh release view "$HEAD_TAG" --repo "$REPO_SLUG" --json isDraft -q .isDraft 2>/dev/null || true)"
+    if [ "$HEAD_IS_DRAFT" != false ]; then
+        printf '\n'
+        warn "$HEAD_TAG is tagged on this commit but not published"
+        if ask_yn "Continue releasing ${HEAD_TAG}?" default-y; then
+            RESUME=true
+            TAG_NAME="$HEAD_TAG"
+            NEW_VERSION="${HEAD_TAG#v}"
+        fi
+    fi
+fi
+
+if [ "$RESUME" = false ]; then
+
+# CI runs on the pushed branch, so a push that would be rejected has to be
+# caught before the tag exists.
+if git fetch -q origin "$CURRENT_BRANCH" 2>/dev/null; then
+    BEHIND="$(git rev-list --count HEAD..FETCH_HEAD)"
+    [ "$BEHIND" = 0 ] || die "origin/$CURRENT_BRANCH has $BEHIND commit(s) you don't have. Pull first, then re-run."
+fi
+
 # ----- Menu -----------------------------------------------------------------
 
 printf '\n'
@@ -162,6 +195,9 @@ if git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
 fi
 if gh release view "$TAG_NAME" --repo "$REPO_SLUG" >/dev/null 2>&1; then
     die "GitHub release $TAG_NAME already exists on $REPO_SLUG. Bump again."
+fi
+if git ls-remote --exit-code --tags origin "refs/tags/$TAG_NAME" >/dev/null 2>&1; then
+    die "tag $TAG_NAME already exists on origin. Run 'git fetch --tags' and check it before re-cutting."
 fi
 
 # ----- Handle ambient uncommitted changes -----------------------------------
@@ -264,41 +300,144 @@ fi
 log "tagging ${TAG_NAME}"
 git tag -a "$TAG_NAME" -m "Release ${NEW_VERSION}"
 
-# ----- Run the publish pipeline ---------------------------------------------
+fi # RESUME = false
+
+# ----- CI on the release commit ---------------------------------------------
+#
+# Pushing to main also starts a CI run, but that one skips the Mac jobs (see
+# ci.yml) and passes without building anything. Only a run started by hand
+# counts, and only on the exact commit being released.
+
+CI_WORKFLOW="ci.yml"
+RELEASE_SHA="$(git rev-parse HEAD)"
+CI_RUN=""
+
+# Prints the id of a run that passed or is still going, if there is one.
+find_ci_run() {
+    gh run list --repo "$REPO_SLUG" --workflow "$CI_WORKFLOW" \
+        --event workflow_dispatch --commit "$RELEASE_SHA" \
+        --json databaseId,status,conclusion \
+        --jq '(map(select(.conclusion == "success")) + map(select(.status != "completed")))[0].databaseId // empty'
+}
+
+ci_url() { printf 'https://github.com/%s/actions/runs/%s' "$REPO_SLUG" "$CI_RUN"; }
+
+# Sets CI_RUN, starting a run only if there isn't one to use already.
+start_ci() {
+    CI_RUN="$(find_ci_run)" || CI_RUN=""
+    if [ -n "$CI_RUN" ]; then
+        log "using the CI run already on ${RELEASE_SHA:0:7}: $(ci_url)"
+        return 0
+    fi
+    gh workflow run "$CI_WORKFLOW" --repo "$REPO_SLUG" --ref "$CURRENT_BRANCH" >/dev/null || return 1
+    # GitHub takes a few seconds to list a new run. It never shows up if
+    # origin's branch has moved past the release commit.
+    local _
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        sleep 5
+        CI_RUN="$(find_ci_run)" || CI_RUN=""
+        if [ -n "$CI_RUN" ]; then
+            log "started CI on ${RELEASE_SHA:0:7}: $(ci_url)"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Returns 0 once CI has passed and 1 once it has failed. `gh run watch` also
+# exits non-zero when the network drops, so only the run's own status decides.
+wait_for_ci() {
+    [ -n "$CI_RUN" ] || return 1
+    local state
+    while true; do
+        state="$(gh run view "$CI_RUN" --repo "$REPO_SLUG" --json status,conclusion \
+            --jq '.status + " " + .conclusion')" || state=""
+        case "$state" in
+            "completed success") return 0 ;;
+            completed*)          return 1 ;;
+        esac
+        gh run watch "$CI_RUN" --repo "$REPO_SLUG" --compact --interval 30 || true
+        sleep 5
+    done
+}
 
 printf '\n'
-log "running Scripts/publish.sh (this builds, signs, notarizes, and uploads)..."
-printf '\n'
-
-if ! "$REPO_ROOT/Scripts/publish.sh"; then
-    err "publish.sh failed."
-    err "The tag ${TAG_NAME} was created locally. publish.sh pushes it only right before creating the GitHub release."
-    err "After fixing the cause, you can either:"
-    err "  - re-run Scripts/publish.sh (tag is already in place; it reuses a finished build), or"
-    err "  - delete the tag (git tag -d ${TAG_NAME}) and re-run this script."
-    exit 1
+USE_CI=true
+PUSHED=false
+if ask_yn "Push '${CURRENT_BRANCH}' to origin and run CI on it?" default-y; then
+    git push origin "$CURRENT_BRANCH" \
+        || die "push failed. ${TAG_NAME} is only on this Mac. Fix the cause and re-run this script to continue."
+    PUSHED=true
+    start_ci || warn "could not start CI on ${RELEASE_SHA:0:7}; you can retry after the build"
+else
+    ask_yn "Publish without CI?" default-n \
+        || die "stopped. ${TAG_NAME} is only on this Mac; re-run this script to continue."
+    USE_CI=false
 fi
 
-# ----- Push -----------------------------------------------------------------
+# ----- Build ----------------------------------------------------------------
+
+publish_failed() {
+    err "publish.sh failed."
+    err "publish.sh pushes the tag ${TAG_NAME} only right before creating the GitHub release."
+    err "After fixing the cause, you can either:"
+    err "  - re-run this script or Scripts/publish.sh (the tag is in place; it reuses a finished build), or"
+    err "  - delete the tag (git tag -d ${TAG_NAME}) and start over."
+    exit 1
+}
+
+printf '\n'
+log "building, signing and notarizing ${NEW_VERSION}..."
+log "don't commit or switch branches until it's published; publish.sh needs HEAD on ${TAG_NAME}"
+printf '\n'
+"$REPO_ROOT/Scripts/publish.sh" --skip-release || publish_failed
+
+# ----- Wait for CI ----------------------------------------------------------
+
+if [ "$USE_CI" = true ]; then
+    printf '\n'
+    [ -z "$CI_RUN" ] || log "waiting for CI: $(ci_url)"
+    until wait_for_ci; do
+        printf '\n'
+        if [ -n "$CI_RUN" ]; then
+            err "CI did not pass on ${RELEASE_SHA:0:7}: $(ci_url)"
+        else
+            err "CI has not run on ${RELEASE_SHA:0:7}"
+        fi
+        printf '  %s1)%s Run CI again\n'                          "$CYAN" "$NC"
+        printf '  %s2)%s Publish anyway\n'                        "$CYAN" "$NC"
+        printf '  %s3)%s Stop (keeps the build and the tag)\n'    "$CYAN" "$NC"
+        printf 'Choice [1-3]: '
+        IFS= read -r ci_choice
+        case "$ci_choice" in
+            1) start_ci || warn "could not start CI" ;;
+            2) warn "publishing without a passing CI run"; USE_CI=false; break ;;
+            3) die "stopped before publishing. Re-run this script to continue with the same build. If the code needs a fix, delete the tag first: git tag -d ${TAG_NAME}" ;;
+            *) warn "enter 1, 2, or 3" ;;
+        esac
+    done
+    [ "$USE_CI" = false ] || ok "CI passed on ${RELEASE_SHA:0:7}"
+fi
+
+# ----- Publish --------------------------------------------------------------
+
+printf '\n'
+log "uploading ${NEW_VERSION}..."
+printf '\n'
+# The build came from a clean checkout of the tag, so files edited while CI ran
+# don't matter.
+"$REPO_ROOT/Scripts/publish.sh" --allow-dirty || publish_failed
 
 printf '\n'
 ok "publish complete."
-printf '\n'
 
-if ask_yn "Push '${CURRENT_BRANCH}' and '${TAG_NAME}' to origin?" default-y; then
-    git push origin "$CURRENT_BRANCH"
-    # publish.sh pushes the tag before creating the GitHub release, so by
-    # the time we get here it's usually already on the remote. Only push if
-    # it's missing, to avoid a misleading "tag already exists" error.
-    if git ls-remote --tags --exit-code origin "refs/tags/$TAG_NAME" >/dev/null 2>&1; then
-        log "tag ${TAG_NAME} already on remote (pushed by publish.sh); skipping."
+if [ "$PUSHED" = false ]; then
+    printf '\n'
+    if ask_yn "Push '${CURRENT_BRANCH}' to origin?" default-y; then
+        git push origin "$CURRENT_BRANCH"
     else
-        git push origin "$TAG_NAME"
+        log "skipped push. Run when ready: git push origin $CURRENT_BRANCH"
     fi
-    ok "pushed ${CURRENT_BRANCH} (and ${TAG_NAME} if it wasn't already there)"
-else
-    log "skipped push. Run when ready:"
-    printf '    git push origin %s %s\n' "$CURRENT_BRANCH" "$TAG_NAME"
 fi
 
 printf '\n'

@@ -9,7 +9,7 @@ on:
 
 # The macOS jobs run on pull requests and by hand, not on pushes to main:
 # GitHub often has no Mac runner free and marks the run failed after 15
-# minutes. Before a release, run them with `gh workflow run CI --ref main`.
+# minutes. Scripts/release-interactive.sh runs them before a release.
 
 permissions:
   contents: read

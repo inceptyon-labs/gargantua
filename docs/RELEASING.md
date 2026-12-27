@@ -8,7 +8,7 @@ Three scripts, layered:
 
 | Script | What it does |
 | --- | --- |
-| `Scripts/release-interactive.sh` | **Canonical entry point.** Prompts for the bump type (patch / minor / major / beta / custom), updates `CHANGELOG.md`, creates the tag, calls `publish.sh`, then prompts to push. |
+| `Scripts/release-interactive.sh` | **Canonical entry point.** Prompts for the bump type (patch / minor / major / beta / custom), updates `CHANGELOG.md`, creates the tag, pushes `main`, runs CI on that commit while it builds, and publishes with `publish.sh` once CI passes. |
 | `Scripts/publish.sh` | Non-interactive: given a `vX.Y.Z` tag on `HEAD`, runs `release.sh`, then `gh release create` with the DMG + appcast, then pushes `Casks/gargantua.rb` to the tap. |
 | `Scripts/release.sh` | The build pipeline: build → assemble → sign → notarize app → DMG → notarize DMG → `spctl --assess` → signed Sparkle appcast. Per-stage notes in [`Scripts/release/README.md`](../Scripts/release/README.md). |
 
@@ -125,7 +125,7 @@ brew install cmark
 
 Use this before every cut. `Scripts/publish.sh` enforces most of it as a preflight but the human-side bits (CHANGELOG, version bump) are on you.
 
-- [ ] `main` is green: `swift test` passes locally; CI is green on the release commit. Pushes to `main` skip the macOS jobs, so start them with `gh workflow run CI --ref main`.
+- [ ] `main` is green: `swift test` passes locally; `Scripts/release-interactive.sh` runs CI on the release commit and waits for it. If you use `Scripts/publish.sh` directly, start CI yourself with `gh workflow run CI --ref main`, because pushes to `main` skip the macOS jobs.
 - [ ] `git status` is clean: no uncommitted edits, no untracked release artifacts in `dist/`.
 - [ ] `CHANGELOG.md` has an `[Unreleased]` block describing user-visible changes; ready to be retitled to `[X.Y.Z]`.
 - [ ] You're on the commit you want to ship.
@@ -147,15 +147,17 @@ The interactive script does the whole flow:
 5. If the working tree is dirty, asks once whether to stage and commit everything as `chore: prepare release X.Y.Z`. Refuse and you commit yourself.
 6. Bumps `CHANGELOG.md`: keeps the `## [Unreleased]` heading empty and inserts `## [X.Y.Z] - YYYY-MM-DD` below it, so the previously-`[Unreleased]` content now lives under the new versioned heading. Commits as `docs: update CHANGELOG for X.Y.Z`.
 7. Creates an annotated tag `vX.Y.Z`.
-8. Runs `Scripts/publish.sh`, which:
-   1. Runs `Scripts/release.sh --ci` → builds the DMG, signs, notarizes app + DMG, staples both, runs `spctl --assess`, and stages `dist/sparkle-updates/appcast.xml` plus `dist/Gargantua-X.Y.Z.dmg`.
+8. Asks to push `main`, then starts CI on the release commit, or uses a hand-started run already on it. Decline and it asks whether to publish without CI. The tag stays on this Mac until step 11.
+9. Builds, signs and notarizes while CI runs. Don't commit or switch branches until the release is published: `publish.sh` needs `HEAD` on the tag.
+10. Waits for CI. If CI fails, it offers to run it again, publish anyway, or stop. GitHub fails a run after 15 minutes if it has no free Mac runner, and running it again keeps the finished build.
+11. Runs `Scripts/publish.sh`, which:
+   1. Reuses the build from step 9. Run on its own, it runs `Scripts/release.sh --ci` → builds the DMG, signs, notarizes app + DMG, staples both, runs `spctl --assess`, and stages `dist/sparkle-updates/appcast.xml` plus `dist/Gargantua-X.Y.Z.dmg`.
    2. Computes the DMG SHA-256.
    3. For a beta, starts from the published `appcast.xml` so the stable entry stays in the feed. A stable release's `appcast.xml` lists only itself.
    4. Pushes the `vX.Y.Z` tag if GitHub doesn't have it yet, creates a draft release, uploads the new `appcast.xml`, the per-version release notes and the DMG (up to five attempts each), and publishes the draft once every file is there. It stops before the build if GitHub already has `vX.Y.Z` on a different commit.
    5. Renders `Casks/gargantua.rb` via `Scripts/release/render-cask.sh`, clones `inceptyon-labs/homebrew-tap`, and commits + pushes the cask update.
-9. Prompts whether to push `main` and the new tag to `origin`. Decline and the tag stays local: you can re-cut without history rewriting.
 
-If the publish step fails partway through, the local tag is left in place. After fixing the cause you can re-run `Scripts/publish.sh` directly (faster, skips the prompts). If the build had finished, it reuses the files in `dist/` and any draft release instead of building and notarizing again. It rebuilds when the tag has moved, a file has changed, or, for a beta, the published feed has changed. Delete `dist/` to force a new build.
+If it stops after tagging, the local tag is left in place. After fixing the cause, run `Scripts/release-interactive.sh` again: it sees the unpublished tag on `HEAD` and offers to continue from step 8. You can also run `Scripts/publish.sh` directly, which skips CI and the prompts. If the fix needs a new commit, delete the tag first (`git tag -d vX.Y.Z`) and start over. If the build had finished, it reuses the files in `dist/` and any draft release instead of building and notarizing again. It rebuilds when the tag has moved, a file has changed, or, for a beta, the published feed has changed. Delete `dist/` to force a new build.
 
 ### Smoke test the new release
 
@@ -263,7 +265,7 @@ If you find yourself doing this more than once, fix `publish.sh` instead.
 
 ## What the release scripts do NOT do
 
-- `Scripts/publish.sh` does not push the git tag: `release-interactive.sh` prompts at the end. Pushing the tag is the last revertible point; until you push, you can `git tag -d vX.Y.Z` and re-cut.
+- `Scripts/publish.sh` does not push `main`: `release-interactive.sh` does that before starting CI. `publish.sh` pushes the tag just before it creates the GitHub Release; until then you can `git tag -d vX.Y.Z` and re-cut.
 - They do not rev `Package.swift`. Version is derived from the git tag.
 - They do not run mutation tests, security scans, or the dependency CVE check. CI runs those on `main`; release inherits whatever was last green.
 - They do not announce anything externally. No tweet, no blog, no Slack: that's a person's job.
