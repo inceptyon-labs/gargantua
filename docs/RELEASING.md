@@ -151,11 +151,11 @@ The interactive script does the whole flow:
    1. Runs `Scripts/release.sh --ci` → builds the DMG, signs, notarizes app + DMG, staples both, runs `spctl --assess`, and stages `dist/sparkle-updates/appcast.xml` plus `dist/Gargantua-X.Y.Z.dmg`.
    2. Computes the DMG SHA-256.
    3. For a beta, starts from the published `appcast.xml` so the stable entry stays in the feed. A stable release's `appcast.xml` lists only itself.
-   4. Pushes the `vX.Y.Z` tag if GitHub doesn't have it yet, then runs `gh release create vX.Y.Z --verify-tag` with the DMG and the new `appcast.xml` attached, plus per-version markdown release notes. It stops before the build if GitHub already has `vX.Y.Z` on a different commit.
+   4. Pushes the `vX.Y.Z` tag if GitHub doesn't have it yet, creates a draft release, uploads the new `appcast.xml`, the per-version release notes and the DMG (up to five attempts each), and publishes the draft once every file is there. It stops before the build if GitHub already has `vX.Y.Z` on a different commit.
    5. Renders `Casks/gargantua.rb` via `Scripts/release/render-cask.sh`, clones `inceptyon-labs/homebrew-tap`, and commits + pushes the cask update.
 9. Prompts whether to push `main` and the new tag to `origin`. Decline and the tag stays local: you can re-cut without history rewriting.
 
-If the publish step fails partway through, the local tag is left in place. After fixing the cause you can re-run `Scripts/publish.sh` directly (faster, skips the prompts). Apple's notary caches by hash so re-submission is fast.
+If the publish step fails partway through, the local tag is left in place. After fixing the cause you can re-run `Scripts/publish.sh` directly (faster, skips the prompts). If the build had finished, it reuses the files in `dist/` and any draft release instead of building and notarizing again. It rebuilds when the tag has moved, a file has changed, or, for a beta, the published feed has changed. Delete `dist/` to force a new build.
 
 ### Smoke test the new release
 

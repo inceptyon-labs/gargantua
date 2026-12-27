@@ -13,6 +13,9 @@
 #   - GitHub Release vX.Y.Z on $REPO with Gargantua-X.Y.Z.dmg + appcast.xml.
 #   - Casks/gargantua.rb committed and pushed to $TAP_REPO.
 #
+# If the upload fails, run this again with the same tag: it reuses the finished
+# build in dist/ and the draft release. Delete dist/ to force a new build.
+#
 # A pre-release tag (vX.Y.Z-beta.N, also alpha and rc) becomes a GitHub
 # pre-release, is added to the latest stable release's appcast on the beta
 # channel, and leaves the Homebrew cask alone.
@@ -88,6 +91,20 @@ log()  { printf '==> %s\n' "$*" >&2; }
 warn() { printf 'warn: %s\n' "$*" >&2; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# gh retries network errors and 5xx itself, but not the 408 GitHub sends when
+# an upload stalls, which is what failed the 0.5.6 release.
+retry() {
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        "$@" && return 0
+        if [ "$attempt" -lt 5 ]; then
+            warn "attempt $attempt of 5 failed; trying again in 10 seconds"
+            sleep 10
+        fi
+    done
+    return 1
+}
+
 # ----- Preflight ------------------------------------------------------------
 
 # Tools used by publish.sh itself (release.sh checks its own).
@@ -130,10 +147,14 @@ if [ "$ALLOW_DIRTY" != 1 ] && [ "$DRY_RUN" != 1 ]; then
     fi
 fi
 
-# Refuse to clobber an existing GitHub release on the same tag.
+# Refuse to clobber a published GitHub release on the same tag. A draft is what
+# a failed upload leaves behind, so that one is picked up again in stage 2.
+release_is_draft() {
+    gh release view "$TAG" --repo "$REPO_SLUG" --json isDraft -q .isDraft 2>/dev/null || true
+}
 if [ "$SKIP_RELEASE" != 1 ] && [ "$DRY_RUN" != 1 ]; then
     REPO_SLUG="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
-    if gh release view "$TAG" --repo "$REPO_SLUG" >/dev/null 2>&1; then
+    if [ "$(release_is_draft)" = false ]; then
         die "GitHub release $TAG already exists on $REPO_SLUG. Bump the tag (e.g. $(echo "$VERSION" | awk -F. '{print "v"$1"."$2"."$3+1}')) and re-cut."
     fi
 fi
@@ -155,6 +176,25 @@ if [ "$SKIP_RELEASE" != 1 ] && [ "$DRY_RUN" != 1 ]; then
         die "origin's $TAG points at ${REMOTE_TAG_COMMIT:0:7} but the local $TAG is ${TAG_COMMIT:0:7}. Re-point one of them before publishing."
     fi
 fi
+
+DMG_PATH="$REPO_ROOT/dist/Gargantua-${VERSION}.dmg"
+APPCAST_PATH="$REPO_ROOT/dist/sparkle-updates/appcast.xml"
+NOTES_PATH="$REPO_ROOT/dist/sparkle-updates/Gargantua-${VERSION}.md"
+NOTES_HTML_PATH="$REPO_ROOT/dist/sparkle-updates/Gargantua-${VERSION}.html"
+
+# Identifies a finished build: the tagged commit and the checksum of every file
+# we upload. A beta's appcast also contains the entries of the feed it was
+# built from, so it's only good while that feed is unchanged.
+STAMP_PATH="$REPO_ROOT/dist/.publish-stamp"
+build_stamp() {
+    printf '%s %s\n' "$TAG" "$TAG_COMMIT"
+    if [ "$PRERELEASE" = 1 ]; then
+        gh release view --repo "$REPO_SLUG" --json tagName,assets \
+            -q '.tagName, (.assets[] | select(.name == "appcast.xml") | .digest)' \
+            || return 1
+    fi
+    shasum -a 256 "$DMG_PATH" "$APPCAST_PATH" "$NOTES_PATH" "$NOTES_HTML_PATH" 2>/dev/null || true
+}
 
 log "Publishing Gargantua $VERSION (tag $TAG)..."
 
@@ -187,6 +227,8 @@ if [ "$DRY_RUN" = 1 ]; then
     BUILD_ROOT="$REPO_ROOT"
     log "Running Scripts/release.sh ${RELEASE_FLAGS[*]} (in-place, dry-run)..."
     "$REPO_ROOT/Scripts/release.sh" "${RELEASE_FLAGS[@]}"
+elif [ "$SKIP_RELEASE" != 1 ] && [ -f "$STAMP_PATH" ] && [ "$(cat "$STAMP_PATH")" = "$(build_stamp)" ]; then
+    log "Reusing the finished build of $TAG in dist/ (delete dist/ to force a new one)."
 else
     BUILD_PARENT="$(mktemp -d -t gargantua-build-XXXXXX)"
     BUILD_ROOT="$BUILD_PARENT/src"
@@ -206,10 +248,6 @@ else
     cp -R "$BUILD_ROOT/dist/." "$REPO_ROOT/dist/"
 fi
 
-DMG_PATH="$REPO_ROOT/dist/Gargantua-${VERSION}.dmg"
-APPCAST_PATH="$REPO_ROOT/dist/sparkle-updates/appcast.xml"
-NOTES_PATH="$REPO_ROOT/dist/sparkle-updates/Gargantua-${VERSION}.md"
-
 if [ "$SKIP_RELEASE" = 1 ]; then
     log "Stopped after build (per --skip-release / --dry-run)."
     log "  DMG:     $DMG_PATH"
@@ -228,41 +266,57 @@ if [ ! -f "$NOTES_PATH" ]; then
     printf '# Gargantua %s\n\nSee CHANGELOG.md for details.\n' "$VERSION" > "$NOTES_PATH"
 fi
 
+build_stamp > "$STAMP_PATH" || rm -f "$STAMP_PATH"
+
 # ----- Stage 2: GitHub Release ----------------------------------------------
 
 # The appcast references release notes by URL
 # (.../latest/download/Gargantua-X.Y.Z.md), so the signed notes file must be
 # uploaded as a release asset — not merely used as the release body — or
 # Sparkle's release-notes pane spins forever fetching a missing file.
-RELEASE_ASSETS=("$DMG_PATH" "$APPCAST_PATH" "$NOTES_PATH")
-NOTES_HTML_PATH="$REPO_ROOT/dist/sparkle-updates/Gargantua-${VERSION}.html"
+# The DMG goes last: it takes minutes, so the small files should fail first.
+RELEASE_ASSETS=("$APPCAST_PATH" "$NOTES_PATH")
 [ -f "$NOTES_HTML_PATH" ] && RELEASE_ASSETS+=("$NOTES_HTML_PATH")
+RELEASE_ASSETS+=("$DMG_PATH")
 
 if [ -z "$(remote_tag_commit)" ]; then
     log "Pushing tag $TAG to origin..."
     git push origin "refs/tags/$TAG"
 fi
 
-RELEASE_ARGS=(--repo "$REPO_SLUG" --verify-tag)
+RELEASE_ARGS=(
+    --repo "$REPO_SLUG" --verify-tag
+    --title "Gargantua $VERSION" --notes-file "$NOTES_PATH"
+)
 if [ "$PRERELEASE" = 1 ]; then
     # Without this the beta would become releases/latest, which is the feed
     # every install reads.
     RELEASE_ARGS+=(--prerelease)
 fi
 
-log "Creating GitHub Release $TAG on $REPO_SLUG..."
-gh release create "$TAG" \
-    "${RELEASE_ARGS[@]}" \
-    --title "Gargantua $VERSION" \
-    --notes-file "$NOTES_PATH" \
-    "${RELEASE_ASSETS[@]}"
+# Upload to a draft, which nobody else can see, and publish it once every file
+# is there.
+if [ "$(release_is_draft)" = true ]; then
+    log "Continuing with the draft release $TAG on $REPO_SLUG..."
+else
+    log "Creating draft release $TAG on $REPO_SLUG..."
+    gh release create "$TAG" "${RELEASE_ARGS[@]}" --draft
+fi
+for asset in "${RELEASE_ASSETS[@]}"; do
+    log "Uploading $(basename "$asset")..."
+    retry gh release upload "$TAG" "$asset" --repo "$REPO_SLUG" --clobber \
+        || die "could not upload $(basename "$asset"). Nothing was published. Re-run Scripts/publish.sh to try again with the same build."
+done
+log "Publishing release $TAG..."
+retry gh release edit "$TAG" "${RELEASE_ARGS[@]}" --draft=false \
+    || die "every file is uploaded, but the release is still a draft. Re-run Scripts/publish.sh to publish it."
 
 if [ "$PRERELEASE" = 1 ]; then
     # Beta users read the same feed as everyone else: the latest stable
     # release's appcast.xml. Last, so the files it points at already exist.
     STABLE_TAG="$(gh release view --repo "$REPO_SLUG" --json tagName -q .tagName)"
     log "Adding the beta to $STABLE_TAG's appcast..."
-    gh release upload "$STABLE_TAG" "$APPCAST_PATH" --repo "$REPO_SLUG" --clobber
+    retry gh release upload "$STABLE_TAG" "$APPCAST_PATH" --repo "$REPO_SLUG" --clobber
 fi
 
 # ----- Stage 3: Homebrew tap cask -------------------------------------------

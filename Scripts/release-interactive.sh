@@ -274,7 +274,7 @@ if ! "$REPO_ROOT/Scripts/publish.sh"; then
     err "publish.sh failed."
     err "The tag ${TAG_NAME} was created locally. publish.sh pushes it only right before creating the GitHub release."
     err "After fixing the cause, you can either:"
-    err "  - re-run Scripts/publish.sh (tag is already in place), or"
+    err "  - re-run Scripts/publish.sh (tag is already in place; it reuses a finished build), or"
     err "  - delete the tag (git tag -d ${TAG_NAME}) and re-run this script."
     exit 1
 fi
