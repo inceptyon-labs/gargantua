@@ -117,7 +117,7 @@ struct LicenseSettingsSection: View {
 
                     HStack(spacing: GargantuaSpacing.space3) {
                         Spacer()
-                        GargantuaButton("Buy Gargantua · $29", icon: "arrow.up.right.square", tone: .neutral) {
+                        GargantuaButton("Buy Gargantua · $19", icon: "arrow.up.right.square", tone: .neutral) {
                             openCheckout()
                         }
                         .disabled(isWorking)

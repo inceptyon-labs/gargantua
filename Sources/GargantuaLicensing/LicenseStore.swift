@@ -147,9 +147,9 @@ public final class LicenseStore: @unchecked Sendable {
 
     /// Re-checks the cached license against the server. On `granted`, refreshes
     /// the validation timestamp (extending offline grace). On revoked/disabled,
-    /// 404 (key gone, stale activation) or a key for another product, clears
-    /// the cache. Network errors
-    /// propagate without touching the cache so offline grace still applies.
+    /// `.notFound` (key gone, stale activation) or a key for another product,
+    /// clears the cache. Network and server errors propagate without touching
+    /// the cache so offline grace still applies.
     ///
     /// The answer is applied only if the store still holds the receipt that was
     /// checked. An activation or deactivation that finished during the round

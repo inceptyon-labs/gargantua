@@ -41,7 +41,9 @@ public struct PolarValidation: Sendable, Equatable {
 public enum PolarLicenseError: Error, Sendable, Equatable {
     /// HTTP 403 NotPermitted — activation limit reached or activation disabled.
     case activationLimitReached
-    /// HTTP 404 — key not found, or a stale activation_id.
+    /// HTTP 404 with `error: "ResourceNotFound"` — key not found, or a stale
+    /// activation_id. Any other 404 is `.server`: Polar also answers 404 for an
+    /// API version or path it has removed, which says nothing about the key.
     case notFound
     /// Other non-success HTTP status.
     case server(Int, String)
@@ -65,20 +67,17 @@ public protocol PolarLicenseValidating: Sendable {
 public struct PolarLicenseClient: PolarLicenseValidating {
     private let baseURL: URL
     private let organizationID: String
-    private let apiVersion: String
     private let expectedBenefitID: String?
     private let session: URLSession
 
     public init(
         baseURL: URL = LicensePolarConfig.apiBaseURL,
         organizationID: String = LicensePolarConfig.organizationID,
-        apiVersion: String = LicensePolarConfig.apiVersion,
         expectedBenefitID: String? = LicensePolarConfig.licenseBenefitID,
         session: URLSession = .shared
     ) {
         self.baseURL = baseURL
         self.organizationID = organizationID
-        self.apiVersion = apiVersion
         self.expectedBenefitID = expectedBenefitID
         self.session = session
     }
@@ -148,7 +147,6 @@ public struct PolarLicenseClient: PolarLicenseValidating {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(apiVersion, forHTTPHeaderField: "Polar-Version")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return request
     }
@@ -172,7 +170,7 @@ public struct PolarLicenseClient: PolarLicenseValidating {
         switch status {
         case 403:
             return .activationLimitReached
-        case 404:
+        case 404 where decoded?.error == "ResourceNotFound":
             return .notFound
         default:
             return .server(status, decoded?.detail ?? "Unexpected error")
@@ -251,6 +249,6 @@ private struct ValidateDTO: Decodable {
 }
 
 private struct ErrorDTO: Decodable {
-    let error: String
-    let detail: String
+    let error: String?
+    let detail: String?
 }

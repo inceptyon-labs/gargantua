@@ -88,7 +88,7 @@ public struct UnlockGargantuaSheet: View {
                         activate()
                     }
                 } else {
-                    GargantuaButton("Buy Gargantua · $29", icon: "arrow.up.right.square", tone: .primary) {
+                    GargantuaButton("Buy Gargantua · $19", icon: "arrow.up.right.square", tone: .primary) {
                         onBuy()
                     }
                     .keyboardShortcut(.defaultAction)

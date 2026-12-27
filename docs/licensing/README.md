@@ -27,7 +27,7 @@ The activate / validate / deactivate endpoints are **public** (Polar docs: "can 
 
 ## Architecture
 
-- `PolarLicenseClient`: `URLSession` client: `activate` / `validate` / `deactivate`. Maps HTTP 403 → `.activationLimitReached`, 404 → `.notFound`.
+- `PolarLicenseClient`: `URLSession` client: `activate` / `validate` / `deactivate`. Maps HTTP 403 → `.activationLimitReached` and 404 with `error: "ResourceNotFound"` → `.notFound`. Any other 404 is `.server`, which keeps the receipt: Polar also answers 404 for a removed API version. Sends no `Polar-Version`, so shipped builds use Polar's Current version and outlive any single one.
 - `LicenseStore`: persists the receipt, brokers the client, owns the offline-grace logic. Sync cache reads (gate never blocks on network); background `revalidate` extends grace + catches revocation.
 - `LicenseGate`: actor; `currentState()` reads cache + trial clock only. `#if GARGANTUA_LICENSING` switches source-build (always licensed) vs licensed behavior.
 - `LicenseStateModel`: `@Observable` singleton the UI binds to; seeds from cache on init, then revalidates.
