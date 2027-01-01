@@ -1,29 +1,20 @@
 rules:
   - id: docker_cache
-    name: Docker Build Cache
+    name: Docker VM Disk
     paths:
       - "~/Library/Containers/com.docker.docker/Data/vms"
     safety: review
     confidence: 80
-    explanation: "Docker VM disk images containing layers and build cache. Can be large."
+    explanation: "Docker Desktop's virtual disk. It holds your volumes as well as images and build cache, and volumes can't be rebuilt. To free space and keep volumes, prune images and build cache in Developer Tools."
     source:
       name: Docker Desktop
       bundle_id: com.docker.docker
       verify_signature: true
-    regenerates: true
-    regenerate_command: "docker system prune"
+    regenerates: false
     category: docker
     tags:
       - developer
       - containers
-    safety_overrides:
-      - condition: "age > 30d"
-        safety: safe
-        confidence: 90
-        explanation_suffix: "Docker unused for 30+ days. Images can be re-pulled."
-        profiles:
-          - developer
-          - deep
 
   - id: docker_data
     name: Docker Application Data

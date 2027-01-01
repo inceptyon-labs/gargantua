@@ -111,6 +111,30 @@ struct RuleSetIntegrationCoverageTests {
         #expect(result.rules.contains(where: { $0.tags.contains("shell") }), "Missing shell rules")
     }
 
+    @Test("Docker's VM disk never ages into safe, because it holds volumes")
+    func dockerVMDiskStaysReview() throws {
+        let rule = try #require(
+            try loader.loadRules(from: rulesDirectory).rules.first { $0.id == "docker_cache" }
+        )
+        let untouchedForAYear = ScanResult(
+            id: "docker_cache-0",
+            name: rule.name,
+            path: "~/Library/Containers/com.docker.docker/Data/vms",
+            size: 1024,
+            safety: rule.safety,
+            confidence: rule.confidence,
+            explanation: rule.explanation,
+            source: rule.source,
+            lastAccessed: Date().addingTimeInterval(-365 * 86_400),
+            category: rule.category
+        )
+
+        for profile in [CleanupProfile.developer, .deep, .devPurge] {
+            let classified = SafetyClassifier().classify(result: untouchedForAYear, rule: rule, profile: profile)
+            #expect(classified.safety == .review, "\(profile.id) rated Docker's VM disk \(classified.safety)")
+        }
+    }
+
     @Test("AI Models rules cover known model storage and orphan extension scans")
     func aiModelsCoverage() throws {
         let result = try loader.loadRules(from: rulesDirectory)
