@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.8] - 2027-01-01
+
+**If you bought a license and use 0.4.9 through 0.5.6, update before January 11, 2027.** After that day those versions will remove a valid license from your Mac. If that has already happened, install this update and paste your key again.
+
+### Fixed
+
+- **Docker's virtual disk always needs review.** After 30 days without use, Gargantua rated Docker Desktop's whole virtual disk as safe to clean. That disk holds your volumes as well as images and build cache, and volumes can't be rebuilt. It is now always rated review, and its description says what it holds.
+
 ## [0.5.7] - 2026-12-26
 
 **If you bought a license, update before January 11, 2027.** On that day our license provider, Polar, is due to retire the API version that Gargantua 0.4.9 through 0.5.6 use. After that, those versions will remove a valid license from your Mac and refuse the key when you enter it again. If that has already happened, install this update and paste your key again.
