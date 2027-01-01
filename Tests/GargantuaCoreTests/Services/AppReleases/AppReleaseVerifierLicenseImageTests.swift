@@ -39,12 +39,17 @@ extension RealDiskImageTests {
             let folder = directory.appendingPathComponent("src", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("hello".utf8).write(to: folder.appendingPathComponent("file.txt"))
+            let created = directory.appendingPathComponent("Created.dmg")
+            try #require(try RealDiskImageTests.hdiutilFailure(["create", "-srcfolder", folder.path, "-format", "UDZO", created.path]) == nil)
+            // On a busy Mac, create can succeed but leave its image attached, and
+            // udifrez refuses an attached image. A copy is never attached.
             let dmg = directory.appendingPathComponent("Foo.dmg")
-            try #require(try RealDiskImageTests.hdiutilFailure(["create", "-srcfolder", folder.path, "-format", "UDZO", dmg.path]) == nil)
+            try FileManager.default.copyItem(at: created, to: dmg)
 
             let plist = directory.appendingPathComponent("sla.plist")
             try licensePlist().write(to: plist)
-            try #require(try RealDiskImageTests.hdiutilFailure(["udifrez", "-xml", plist.path, "", dmg.path]) == nil)
+            let licenseFailure = try RealDiskImageTests.hdiutilFailure(["udifrez", "-xml", plist.path, "", dmg.path])
+            try #require(licenseFailure == nil)
 
             let work = directory.appendingPathComponent("work", isDirectory: true)
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
