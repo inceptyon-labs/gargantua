@@ -73,9 +73,14 @@ ran() {
 
 GATE=(-Xswiftc -Werror -Xswiftc ActorIsolatedCall)
 
+# Swift 6.4 builds one test bundle per target instead of GargantuaPackageTests.
 export_coverage() {
-    xcrun llvm-cov export -format=lcov \
-        .build/debug/GargantuaPackageTests.xctest/Contents/MacOS/GargantuaPackageTests \
+    local bundle binaries=()
+    for bundle in .build/debug/*.xctest; do
+        [ ${#binaries[@]} -eq 0 ] || binaries+=(-object)
+        binaries+=("$bundle/Contents/MacOS/$(basename "$bundle" .xctest)")
+    done
+    xcrun llvm-cov export -format=lcov "${binaries[@]}" \
         -instr-profile .build/debug/codecov/default.profdata \
         -ignore-filename-regex='.build|Tests' > coverage.lcov
     Scripts/coverage-priorities.sh coverage.lcov --fail-under 78
